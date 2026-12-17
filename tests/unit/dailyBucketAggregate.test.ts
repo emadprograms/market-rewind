@@ -8,8 +8,12 @@
  *
  * Two properties are pinned here:
  *   1. EQUIVALENCE: the memoised / binary-searched code produces exactly the same per-tick values
- *      as the original per-tick code. The oracle below is a verbatim copy of that original code,
- *      not a restatement of the new implementation, so the test fails if the refactor drifts.
+ *      as a naive per-tick oracle. The oracle is written independently of the implementation (full
+ *      backward scans, no memo, no binary search), so the test fails if the optimisation drifts.
+ *      It encodes FORM-LOOKAHEAD-01: with the real tape loaded, the forming minute comes only from
+ *      ticks that have printed (the forming bar's open may still be in the future), and the close
+ *      is the LATEST forming tick. The pre-fix code assigned the close on a backward scan, so it
+ *      ended on the EARLIEST tick of the minute and the 1D close lagged the intraday charts.
  *   2. LOCALITY: the forming-minute scan reads only ticks at or before the evaluation time.
  *      Walking future ticks is what made the cost O(ticks x future ticks).
  */
@@ -81,8 +85,7 @@ function buildFixture(rng: () => number) {
 }
 
 /**
- * ORIGINAL per-tick 1D aggregation, copied verbatim in shape from the pre-fix subscriber 6.
- * Returns the values the caller observes for one tick. This is the oracle.
+ * Naive per-tick 1D aggregation: the oracle. Returns the values the caller observes for one tick.
  */
 function referencePerTick(
   tick: any,
@@ -102,11 +105,14 @@ function referencePerTick(
   const evalTimeMs = currentTime && currentTime > tickTimeMs ? currentTime : tickTimeMs;
   const bucketTime = getBucketTime(tickTimeMs, '1D');
 
+  const hasRealTape = !isSynthetic && Boolean(symbolTicks && symbolTicks.length > 0);
   const bucketBars = index.byBucket.get(bucketTime) || [];
   for (const entry of bucketBars) {
     const bar = entry.bar;
     const barMs = entry.barMs;
     if (barMs <= evalTimeMs) {
+      // Real tape: the forming minute is built from printed ticks only.
+      if (hasRealTape && barMs + 60000 > evalTimeMs) continue;
       if (firstBarOpen === undefined) firstBarOpen = bar.open;
       foundAny = true;
       const isForming = barMs + 60000 > evalTimeMs;
@@ -125,18 +131,22 @@ function referencePerTick(
 
   let formingMinuteVol = 0;
   const isRth = (t: any) => (t.session === 'REG');
-  if (!isSynthetic && symbolTicks && symbolTicks.length > 0) {
+  if (hasRealTape) {
     const currentMinuteStartMs = Math.floor(evalTimeMs / 60000) * 60000;
-    for (let i = symbolTicks.length - 1; i >= 0; i--) {
-      const t = symbolTicks[i];
+    // Forward scan over the elapsed part of the forming minute: first = open, last = close.
+    const forming = symbolTicks!.filter((t) => {
       const tMs = isoToMs(t.time);
-      if (tMs < currentMinuteStartMs) break;
-      if (tMs <= evalTimeMs && isRth(t)) {
-        formingMinuteVol += (t.volume ?? 1.0);
-        maxHigh = Math.max(maxHigh, t.price);
-        minLow = Math.min(minLow, t.price);
-        lastBarClose = t.price;
-      }
+      return tMs >= currentMinuteStartMs && tMs <= evalTimeMs && isRth(t);
+    });
+    for (const t of forming) {
+      formingMinuteVol += (t.volume ?? 1.0);
+      maxHigh = Math.max(maxHigh, t.price);
+      minLow = Math.min(minLow, t.price);
+    }
+    if (forming.length > 0) {
+      lastBarClose = forming[forming.length - 1].price;
+      if (firstBarOpen === undefined) firstBarOpen = forming[0].price;
+      foundAny = true;
     }
   } else if (!isSynthetic && tick.price) {
     lastBarClose = tick.price;

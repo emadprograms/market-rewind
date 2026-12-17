@@ -366,8 +366,12 @@ describe('Follow-up Review Probes (market-rewind-c3a3791-review.md)', () => {
     const p3VolUpdate = mockVolumeSeries.update.mock.calls.at(-1)?.[0]?.value;
     const p3PriceSet = mockPriceSeries.setData.mock.calls.at(-1)?.[0]?.at(-1);
     const p3VolSet = mockVolumeSeries.setData.mock.calls.at(-1)?.[0]?.at(-1)?.value;
-    const p3Price = p3PriceUpdate || p3PriceSet;
-    const p3Vol = p3VolUpdate !== undefined ? p3VolUpdate : p3VolSet;
+    // What the chart shows is whichever write came LAST: a rewind is rebuilt with setData
+    // (RESET-STALE-01), so an earlier update() from before the rewind is stale.
+    const lastOrder = (m: any) => m.mock.invocationCallOrder.at(-1) ?? -1;
+    const updateIsLatest = lastOrder(mockPriceSeries.update) > lastOrder(mockPriceSeries.setData);
+    const p3Price = updateIsLatest ? p3PriceUpdate : p3PriceSet;
+    const p3Vol = lastOrder(mockVolumeSeries.update) > lastOrder(mockVolumeSeries.setData) ? p3VolUpdate : p3VolSet;
     expect({ open: p3Price?.open, high: p3Price?.high, low: p3Price?.low, close: p3Price?.close, volume: p3Vol }).toEqual(expected01);
     hook3.unmount();
   });

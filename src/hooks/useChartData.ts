@@ -4,6 +4,7 @@ import type { ChartBar, GroupColor, RawBar, Timeframe, HistoryPrependState } fro
 import { TF_SECONDS } from '../types';
 import { resampleData } from '../lib/resampling';
 import { streamingClient } from '../lib/streamingClient';
+import { fetchAllTicks } from '../lib/tickPaging';
 import { applyTickToCandles, getBucketTimestamp } from '../lib/candleSynthesizer';
 import { buildCandleFromTickSlice } from '../lib/tickSynthesizer';
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
@@ -83,6 +84,12 @@ export function useChartData({
     return usePlaybackStore.getState().ticksBySymbol?.[ticker.toUpperCase()] || EMPTY_TICKS;
   });
   const masterData = usePlaybackStore((state) => state.masterData);
+  // RESET-STALE-01: the seek counter is part of the snapshot's identity. During playback the
+  // canvas is painted directly and React state is deliberately not updated per frame, so a seek
+  // back to the time React last saw (Reset to Start right after pressing Play) set identical
+  // globalTime/latestTick values, React bailed out, chartData never changed, and the played
+  // candles stayed on screen until a step into the next minute changed globalTime.
+  const [seekEpoch, setSeekEpoch] = useState<number>(() => usePlaybackStore.getState().seekEpoch);
 
   useEffect(() => {
     const sym = ticker.toUpperCase();
@@ -93,6 +100,7 @@ export function useChartData({
         (s.currentTick?.symbol?.toUpperCase() === sym ? s.currentTick : null)
       );
       setSymbolTicks(s.ticksBySymbol?.[sym] || EMPTY_TICKS);
+      setSeekEpoch(s.seekEpoch);
     };
 
     updateStaticState(usePlaybackStore.getState());
@@ -155,11 +163,9 @@ export function useChartData({
       try {
         const startTime = getUtcTimeFromEt(selectedDate, '09:10');
         const endTime = `${selectedDate} 23:59:59`;
-        const newTicks = await streamingClient.getTicks(sym, {
+        const newTicks = await fetchAllTicks(sym, {
           startTime,
           endTime,
-          limit: 100000,
-          direction: 'asc',
           signal: abortCtrl.signal,
         });
         if (!cancelled && newTicks && newTicks.length > 0) {
@@ -507,13 +513,26 @@ export function useChartData({
           ? masterData
           : localMasterData;
 
+        // FORM-LOOKAHEAD-01: when the real tape is loaded, the forming minute is built from the
+        // ticks that have actually printed (the forming-ticks block below), never from the
+        // minute bar. A bar's open is the minute's FIRST print, which is still in the future
+        // when the playhead sits at or just after the minute boundary -- and step/reset always
+        // land exactly on a boundary. Using it made the 1D candle show a price the 5m chart
+        // (built from ticks) had not seen yet, until playback crossed into the next minute.
+        // Before the first loaded tick the store runs on synthesized bar prices (computeSeekPatch),
+        // and so does the live path (isSynthetic); match it, or paused and playing disagree.
+        const hasRealTape = tickTimestampsMs.length > 0 && tickTimestampsMs[0] <= effectiveCutoff;
+
         const todayBars = candidateBars.filter(b => {
           if (!isRthBar(b, ticker)) return false;
           const bMs = new Date(b.time.replace(' ', 'T') + (b.time.includes('Z') ? '' : 'Z')).getTime();
-          return bMs >= rthOpenMs && bMs <= Math.min(effectiveCutoff, rthCloseMs);
+          // `< rthCloseMs`: the 16:00 minute is post-market.
+          if (!(bMs >= rthOpenMs && bMs <= effectiveCutoff && bMs < rthCloseMs)) return false;
+          if (hasRealTape && bMs + 60000 > effectiveCutoff) return false;
+          return true;
         }).map(b => {
           const bMs = new Date(b.time.replace(' ', 'T') + (b.time.includes('Z') ? '' : 'Z')).getTime();
-          // CONV-DAILY-01: Protect forming minute bar across entire interval
+          // CONV-DAILY-01: Protect forming minute bar across entire interval (bar-only mode)
           const isMinuteForming = isReplayMode && bMs <= effectiveCutoff && bMs + 60000 > effectiveCutoff;
           if (isMinuteForming) {
             return {
@@ -531,8 +550,8 @@ export function useChartData({
           const formingDaily: RawBar = {
             time: `${selectedDate} 12:00:00`,
             open: todayBars[0].open,
-            high: Math.max(...todayBars.map(b => b.high)),
-            low: Math.min(...todayBars.map(b => b.low)),
+            high: todayBars.reduce((m, b) => (b.high > m ? b.high : m), -Infinity),
+            low: todayBars.reduce((m, b) => (b.low < m ? b.low : m), Infinity),
             close: todayBars[todayBars.length - 1].close,
             volume: todayBars.reduce((s, b) => s + (b.volume || 0), 0),
             session: 'REG',
@@ -572,8 +591,9 @@ export function useChartData({
             const formingDaily: RawBar = {
               time: `${selectedDate} 12:00:00`,
               open: rthTicks[0].price,
-              high: Math.max(...rthTicks.map(t => t.price)),
-              low: Math.min(...rthTicks.map(t => t.price)),
+              // Loop, not Math.max(...spread): a full RTH tape is 100k+ ticks, past V8's argument limit.
+              high: rthTicks.reduce((m, t) => (t.price > m ? t.price : m), -Infinity),
+              low: rthTicks.reduce((m, t) => (t.price < m ? t.price : m), Infinity),
               close: rthTicks[rthTicks.length - 1].price,
               volume: rthTicks.reduce((s, t) => s + (t.volume || 0), 0),
               session: 'REG',
@@ -774,7 +794,10 @@ export function useChartData({
 
     return resampled;
 
-  }, [filteredData, timeframe, isReplayMode, effectiveCutoff, latestTick, symbolTicks, tickTimestampsMs, selectedDate, ticker, masterData, localMasterData]);
+    // seekEpoch: not read above, but a seek must yield a NEW chartData so the series is rebuilt
+    // even when the playhead lands on the same time/tick React last rendered (RESET-STALE-01).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredData, timeframe, isReplayMode, effectiveCutoff, latestTick, symbolTicks, tickTimestampsMs, selectedDate, ticker, masterData, localMasterData, seekEpoch]);
 
   return {
     ticker,

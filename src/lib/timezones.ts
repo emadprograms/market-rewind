@@ -86,6 +86,19 @@ export function getSessionType(timestamp: number, ticker?: string): 'PRE' | 'RTH
 }
 
 /**
+ * Session label for a timestamp, in the vocabulary bars and ticks use ('REG' for regular hours).
+ *
+ * Use this whenever a session label has to be *produced* rather than read: synthesized ticks,
+ * and data whose upstream label is unreliable (the data-harvester stamps every Capital.com tick
+ * 'REG', 04:00-20:00 ET alike -- see .planning/debug/daily-1d-rth-session-leak.md). `isRthTick`
+ * and `isRthBar` trust labels, so a fabricated 'REG' leaks pre/post-market data into RTH-only views.
+ */
+export function sessionLabelFor(timestampMs: number, ticker?: string): 'REG' | 'PRE' | 'POST' | 'OTHER' {
+  const session = getSessionType(Math.floor(timestampMs / 1000), ticker);
+  return session === 'RTH' ? 'REG' : session;
+}
+
+/**
  * Determines if a bar belongs to Regular Trading Hours (RTH).
  * Checks the session field first ('REG' or 'RTH'), then falls back to timestamp-based session calculation.
  */

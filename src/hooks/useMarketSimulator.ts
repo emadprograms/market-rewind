@@ -11,7 +11,6 @@ export function useMarketSimulator(
   getUtcTimeFromEt: (date: string, time: string) => string
 ) {
   const setMasterData = usePlaybackStore((state) => state.setMasterData);
-  const setCurrentTime = usePlaybackStore((state) => state.setCurrentTime);
   const setPaused = usePlaybackStore((state) => state.setPaused);
   const seekTickTime = usePlaybackStore((state) => state.seekTickTime);
   const masterData = usePlaybackStore((state) => state.masterData);
@@ -29,9 +28,10 @@ export function useMarketSimulator(
     // Synchronously anchor replay cursor to target time before awaiting candles
     const targetTimeStr = getUtcTimeFromEt(curDate, curEntry);
     const targetMs = new Date(targetTimeStr.replace(' ', 'T') + 'Z').getTime();
-    setCurrentTime(targetMs);
-    seekTickTime(targetMs);
+    // Pause BEFORE moving the playhead: a seek while playing lets the per-frame chart
+    // subscriber paint one frame from the stale (future) tick before the snapshot rebuild.
     setPaused(true);
+    seekTickTime(targetMs);
 
     let data: RawBar[] = [];
     const endBoundary = `${curDate} 23:59:59`;
@@ -50,10 +50,9 @@ export function useMarketSimulator(
     }
 
     setMasterData(data || []);
-    setCurrentTime(targetMs);
-    seekTickTime(targetMs);
     setPaused(true);
-  }, [sessionTicker, selectedDate, entryTime, getUtcTimeFromEt, setMasterData, setCurrentTime, seekTickTime, setPaused]);
+    seekTickTime(targetMs);
+  }, [sessionTicker, selectedDate, entryTime, getUtcTimeFromEt, setMasterData, seekTickTime, setPaused]);
 
   useEffect(() => {
     if (isSessionStarted) {
@@ -66,10 +65,9 @@ export function useMarketSimulator(
     const curEntry = entryTimeRef.current;
     const targetTimeStr = getUtcTimeFromEt(curDate, curEntry);
     const targetMs = new Date(targetTimeStr.replace(' ', 'T') + 'Z').getTime();
-    setCurrentTime(targetMs);
-    seekTickTime(targetMs);
     setPaused(true);
-  }, [getUtcTimeFromEt, setCurrentTime, seekTickTime, setPaused]);
+    seekTickTime(targetMs);
+  }, [getUtcTimeFromEt, seekTickTime, setPaused]);
 
   return { handleResetToOpen };
 }

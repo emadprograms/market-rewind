@@ -11,6 +11,7 @@ import { useMarketSimulator } from './hooks/useMarketSimulator';
 import { usePlaybackStore, isoToMs } from './store/usePlaybackStore';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { streamingClient } from './lib/streamingClient';
+import { fetchAllTicks } from './lib/tickPaging';
 
 // Components
 import { Sidebar } from './components/Sidebar';
@@ -156,9 +157,8 @@ export default function App() {
       const endTime = `${curDate} 23:59:59`;
       const targetTimeStr = getUtcTimeFromEt(curDate, curEntry || '09:10');
       const targetMs = new Date(targetTimeStr.replace(' ', 'T') + 'Z').getTime();
-      usePlaybackStore.getState().setCurrentTime(targetMs);
-      usePlaybackStore.getState().seekTickTime(targetMs);
       usePlaybackStore.getState().setPaused(true);
+      usePlaybackStore.getState().seekTickTime(targetMs);
 
       // Collect all active tickers across workspace (charts, groups, session)
       const ws = useWorkspaceStore.getState();
@@ -170,11 +170,9 @@ export default function App() {
 
       const results = await Promise.all(
         activeSymbols.map(sym =>
-          streamingClient.getTicks(sym, {
+          fetchAllTicks(sym, {
             startTime,
             endTime,
-            limit: 100000,
-            direction: 'asc',
           }).catch(() => [])
         )
       );
@@ -190,14 +188,13 @@ export default function App() {
 
       if (allTicks && allTicks.length > 0) {
         setBufferedTicks(allTicks);
-        usePlaybackStore.getState().seekTickTime(targetMs);
-        usePlaybackStore.getState().setCurrentTime(targetMs);
         usePlaybackStore.getState().setPaused(true);
+        usePlaybackStore.getState().seekTickTime(targetMs);
       } else {
         // Market closed / No ticks recorded for this date (e.g. holiday or weekend)
         setBufferedTicks([]);
-        usePlaybackStore.getState().setCurrentTime(targetMs);
         usePlaybackStore.getState().setPaused(true);
+        usePlaybackStore.getState().seekTickTime(targetMs);
       }
     } catch (e) {
       if (currentGen !== sessionGenRef.current) return;

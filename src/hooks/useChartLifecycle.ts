@@ -88,15 +88,21 @@ export const aggregateDailyBucket = (
     ? (resolveDailyIndex(dailyIndexRef, masterData, sym, ticker, '1D').byBucket.get(bucketTime) || [])
     : [];
 
+  // FORM-LOOKAHEAD-01: with the real tape loaded, the forming minute comes only from ticks that
+  // have printed (scan below). The forming bar's open is that minute's first print, which may
+  // still be in the future of evalTimeMs, so it must not seed the open/high/low/close.
+  const hasRealTape = !isSynthetic && Boolean(symbolTicks && symbolTicks.length > 0);
+
   for (const entry of bucketBars) {
     const bar = entry.bar;
     const barMs = entry.barMs;
     if (barMs <= evalTimeMs) {
+      const isForming = barMs + 60000 > evalTimeMs;
+      if (isForming && hasRealTape) continue;
       if (firstBarOpen === undefined) {
         firstBarOpen = bar.open;
       }
       foundAny = true;
-      const isForming = barMs + 60000 > evalTimeMs;
       if (isForming) {
         maxHigh = Math.max(maxHigh, bar.open);
         minLow = Math.min(minLow, bar.open);
@@ -114,19 +120,29 @@ export const aggregateDailyBucket = (
   // evaluation time, not from the end of the tape: the tape includes every future tick, and the
   // old start point walked all of them on every call.
   let formingMinuteVol = 0;
-  if (!isSynthetic && symbolTicks && symbolTicks.length > 0) {
+  if (hasRealTape) {
     const currentMinuteStartMs = Math.floor(evalTimeMs / 60000) * 60000;
-    const lastElapsedIdx = findFirstTickAfter(symbolTicks, evalTimeMs) - 1;
+    const lastElapsedIdx = findFirstTickAfter(symbolTicks!, evalTimeMs) - 1;
+    // Scanning backwards: the first eligible tick seen is the latest (the close), the last one
+    // seen is the earliest (the open, if no completed bar opened the bucket).
+    let latestFormingPrice: number | null = null;
+    let earliestFormingPrice: number | null = null;
     for (let i = lastElapsedIdx; i >= 0; i--) {
-      const t = symbolTicks[i];
+      const t = symbolTicks![i];
       const tMs = getTickMs(t);
       if (tMs < currentMinuteStartMs) break;
-      if (tMs <= evalTimeMs && isRthTick(t, ticker)) {
+      if (tMs <= evalTimeMs && isRthTick(t, ticker) && getBucketTime(tMs, '1D') === bucketTime) {
         formingMinuteVol += (t.volume !== undefined && t.volume !== null ? t.volume : 1.0);
         maxHigh = Math.max(maxHigh, t.price);
         minLow = Math.min(minLow, t.price);
-        lastBarClose = t.price;
+        if (latestFormingPrice === null) latestFormingPrice = t.price;
+        earliestFormingPrice = t.price;
       }
+    }
+    if (latestFormingPrice !== null) {
+      lastBarClose = latestFormingPrice;
+      if (firstBarOpen === undefined) firstBarOpen = earliestFormingPrice!;
+      foundAny = true;
     }
   }
 
@@ -493,6 +509,8 @@ export function useChartLifecycle({
   // next snapshot rebuild must then use setData, not the incremental append path, which would
   // write one candle per bucket again.
   const forceFullRebuildRef = useRef(false);
+  // The store's seekEpoch as of the last series write by effect 3 (RESET-STALE-01).
+  const renderedSeekEpochRef = useRef<number>(usePlaybackStore.getState().seekEpoch);
   // Daily bar buckets, rebuilt once per session load instead of rescanned per tick.
   // See src/lib/dailyIndex.ts for the measurements that motivated this.
   const dailyIndexRef = useRef<DailyIndex | null>(null);
@@ -610,7 +628,13 @@ export function useChartLifecycle({
       const formatted: any[] = chartData.map(formatBar);
       const hasPendingPrepend = pendingHistoryPrependRef.current !== null;
 
-      const forceFullRebuild = forceFullRebuildRef.current;
+      // RESET-STALE-01: after an explicit seek the series may hold candles painted during
+      // playback that are now in the playhead's future (or a rewound bucket's newer values).
+      // The incremental path only rewrites the last matching candle, so rebuild from the snapshot.
+      const storeSeekEpoch = usePlaybackStore.getState().seekEpoch;
+      const seekedSinceLastRender = storeSeekEpoch !== renderedSeekEpochRef.current;
+      renderedSeekEpochRef.current = storeSeekEpoch;
+      const forceFullRebuild = forceFullRebuildRef.current || seekedSinceLastRender;
       forceFullRebuildRef.current = false;
 
       let updatedIncrementally = false;

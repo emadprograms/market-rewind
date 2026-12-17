@@ -161,7 +161,7 @@ describe('live 1D RTH session guard', () => {
       } as any);
 
       const bars = await client.getCandles(TICKER, { timeframe: '1min' } as any);
-      expect(bars[0].session).toBe('');
+      expect(bars[0].session).toBe('PRE'); // labeled from the wall clock (08:00 ET), never fabricated REG
       expect(bars[1].session).toBe('REG');
     });
   });

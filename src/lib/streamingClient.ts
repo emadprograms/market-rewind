@@ -4,6 +4,8 @@
  * lake through isolated in-memory DuckDB sessions (no disk database).
  */
 import type { MarketTick, RawBar, Timeframe } from '../types';
+import { TF_SECONDS } from '../types';
+import { sessionLabelFor } from './timezones';
 
 declare const process: any;
 
@@ -138,6 +140,19 @@ export function normalizeServiceUrl(rawUrl: string): { httpUrl: string; wsUrl: s
   }
 
   return { httpUrl: cleaned, wsUrl };
+}
+
+/**
+ * Session label for a tick/bar time string, from the wall clock. The backend's label is not
+ * used: the data-harvester stamps every Capital.com tick 'REG' (04:00-20:00 ET alike), and the
+ * frontend's RTH checks (`isRthTick`, `isRthBar`) trust labels. Correcting it once at ingest
+ * keeps pre/post-market prints out of ETH-off charts and the RTH-only 1D candle.
+ */
+function truthfulTickSession(timeStr: string, symbol: string): string {
+  const raw = timeStr.includes('T') ? timeStr : timeStr.replace(' ', 'T');
+  const ms = new Date(raw.endsWith('Z') ? raw : raw + 'Z').getTime();
+  if (isNaN(ms)) return 'REG';
+  return sessionLabelFor(ms, symbol);
 }
 
 export class StreamingClient {
@@ -368,7 +383,7 @@ export class StreamingClient {
         bid: t.bid !== undefined && t.bid !== null ? Number(t.bid) : undefined,
         ask: t.ask !== undefined && t.ask !== null ? Number(t.ask) : undefined,
         symbol: t.symbol || symbol.toUpperCase(),
-        session: t.session || 'REG',
+        session: truthfulTickSession(timeStr, t.symbol || symbol),
         source: t.source || 'STREAMING',
       };
     }).filter(t => Boolean(t.time) && !isNaN(t.price));
@@ -549,6 +564,12 @@ export class StreamingClient {
       // daily candle. Sessionless bars fall through to wall-clock RTH checks.
       let session = row.session ? String(row.session) : '';
       const isDailyCandle = tf === '1D' || apiTf === '1d';
+      // Intraday candle labels are derived from tick labels, which the harvester stamps 'REG'
+      // around the clock. Bars up to 30 minutes align to the 09:30 open, so their start time
+      // alone decides the session; longer bars (a 1H bar from 09:00) are mixed and keep theirs.
+      if (!isDailyCandle && timeStr && (TF_SECONDS[tf] || 60) <= 1800) {
+        session = truthfulTickSession(timeStr, sym);
+      }
       if (isDailyCandle && session === 'PRE' && (Number(row.volume || 0) > 0 || Number(row.tick_count || 0) > 1)) {
         session = 'PRE, REG';
       }
