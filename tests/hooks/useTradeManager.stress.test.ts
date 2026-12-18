@@ -3,7 +3,6 @@ import { renderHook, act } from '@testing-library/react';
 import { useTradeManager } from '../../src/hooks/useTradeManager';
 import { useAccountStore } from '../../src/store/useAccountStore';
 import { BTCUSD_RULES, trainingProfile } from '../../src/lib/orderSimulator/profiles';
-import type { ChartBar } from '../../src/types';
 import type { Quote } from '../../src/lib/orderSimulator/types';
 
 /**
@@ -17,7 +16,6 @@ import type { Quote } from '../../src/lib/orderSimulator/types';
 
 const SYMBOL = 'BTCUSD';
 
-const mockChartData: ChartBar[] = [{ time: 1600000000, open: 100, high: 105, low: 95, close: 100, volume: 1000 }];
 
 function tape(count = 40): Quote[] {
   return Array.from({ length: count }, (_, i) => {
@@ -33,7 +31,7 @@ function seed() {
 }
 
 function renderTm() {
-  return renderHook(() => useTradeManager({ chartData: mockChartData, ticker: SYMBOL }));
+  return renderHook(() => useTradeManager({ ticker: SYMBOL }));
 }
 
 beforeEach(() => {

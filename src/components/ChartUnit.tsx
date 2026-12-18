@@ -121,7 +121,6 @@ export default function ChartUnit({
 
   // 5. Trade management
   const trade = useTradeManager({ 
-    chartData: data.chartData, 
     chartContainerRef, 
     priceSeriesRef, 
     tradePluginRef: chart.tradePluginRef,

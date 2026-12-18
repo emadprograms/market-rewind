@@ -42,7 +42,6 @@ describe('Refactor Integration Stress Tests', () => {
     
     // Now initialize TradeManager using that same ref
     const { result: trade } = renderHook(() => useTradeManager({
-        chartData: [],
         chartContainerRef,
         priceSeriesRef,
         tradePluginRef,

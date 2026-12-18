@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ISeriesApi } from 'lightweight-charts';
-import type { ActiveTrade, ChartBar, MarketTick, TradeType } from '../types';
+import type { ActiveTrade, MarketTick, TradeType } from '../types';
 import type { TradePlugin } from '../lib/TradePlugin';
 import { usePlaybackStore } from '../store/usePlaybackStore';
 import { useAccountStore } from '../store/useAccountStore';
@@ -56,7 +56,6 @@ export function getBidPrice(tick: MarketTick | null | undefined, fallbackPrice: 
 }
 
 interface UseTradeManagerParams {
-  chartData: ChartBar[];
   chartContainerRef?: React.RefObject<HTMLDivElement | null>;
   priceSeriesRef?: React.MutableRefObject<ISeriesApi<'Candlestick'> | null>;
   tradePluginRef?: React.MutableRefObject<TradePlugin | null>;
@@ -66,7 +65,6 @@ interface UseTradeManagerParams {
 }
 
 export function useTradeManager({
-  chartData,
   ticker,
   onAccountChange,
 }: UseTradeManagerParams) {

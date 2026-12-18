@@ -45,7 +45,6 @@ function tick(price: number, atMs: number, bid?: number | null, ask?: number | n
 
 function createMockRefs(overrides: Record<string, unknown> = {}) {
   return {
-    chartData: [{ time: 1600000000, open: 100, high: 105, low: 95, close: 100, volume: 1000 }],
     chartContainerRef: { current: document.createElement('div') } as never,
     priceSeriesRef: { current: null } as never,
     tradePluginRef: { current: { setTrade: () => undefined } } as never,
