@@ -168,3 +168,23 @@ def test_crypto_ticker_daily_candle_keeps_the_full_day(tmp_path: Path) -> None:
         "BTC", timeframe="1d", start_time=DAY, end_time=f"{DAY} 23:59:59"
     )[0]
     assert daily["volume"] == sum(e["volume"] for e in entries)
+
+
+def test_daily_candle_stops_at_1300_et_on_an_early_close_day(tmp_path: Path) -> None:
+    """ISSUES-2026-12-18 O6: 2026-12-24 closes at 13:00 ET (18:00Z, EST)."""
+    early = "2026-12-24"
+    entries = [
+        {"timestamp": datetime.fromisoformat(f"{early}T14:30:00"), "price": 20.0,
+         "volume": 5.0, "session": "REG", "ingest_id": "a"},
+        {"timestamp": datetime.fromisoformat(f"{early}T17:59:00"), "price": 25.0,
+         "volume": 3.0, "session": "REG", "ingest_id": "b"},
+        {"timestamp": datetime.fromisoformat(f"{early}T18:00:00"), "price": 99.0,
+         "volume": 100.0, "session": "REG", "ingest_id": "c"},
+    ]
+    lake = _write(tmp_path, "TSLA", early, entries)
+    reader = TickLakeReader(lake)
+
+    daily = reader.query_candles("TSLA", timeframe="1d", start_time=early, end_time=f"{early} 23:59:59")[0]
+    assert daily["close"] == 25.0
+    assert daily["high"] == 25.0
+    assert daily["volume"] == 8.0

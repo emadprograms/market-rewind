@@ -113,6 +113,17 @@ _KNOWN_UTC_TICKERS = frozenset(
 #: Wall-clock RTH window for America/New_York session symbols (half-open).
 _RTH_NY_OPEN = "09:30:00"
 _RTH_NY_CLOSE = "16:00:00"
+_RTH_NY_EARLY_CLOSE = "13:00:00"
+
+#: NYSE days that close at 13:00 ET (O6). From NYSE Group's published holiday and early-closings
+#: calendars. Mirrors EARLY_CLOSE_DATES_ET in src/lib/timezones.ts — keep the two in sync.
+EARLY_CLOSE_DATES_ET = (
+    "2024-07-03", "2024-11-29", "2024-12-24",
+    "2025-07-03", "2025-11-28", "2025-12-24",
+    "2026-11-27", "2026-12-24",
+    "2027-11-26",
+    "2028-07-03", "2028-11-24",
+)
 
 
 def _is_utc_session_symbol(symbol: str) -> bool:
@@ -134,17 +145,22 @@ def _is_utc_session_symbol(symbol: str) -> bool:
 
 
 def _rth_wallclock_predicate(timestamp_expr: str = "timestamp") -> str:
-    """DuckDB predicate restricting ticks to 09:30 <= ET < 16:00.
+    """DuckDB predicate restricting ticks to 09:30 <= ET < close.
 
+    The close is 16:00 ET, or 13:00 ET on an early-close day (``EARLY_CLOSE_DATES_ET``).
     Timestamps are naive UTC; the double ``AT TIME ZONE`` first interprets them
     as UTC and then renders America/New_York wall time, so DST is handled by
     DuckDB's bundled tz database.
     """
-    ny_time = (
-        f"CAST({timestamp_expr} AT TIME ZONE 'UTC' "
-        f"AT TIME ZONE 'America/New_York' AS TIME)"
+    ny_wall = f"({timestamp_expr} AT TIME ZONE 'UTC' AT TIME ZONE 'America/New_York')"
+    ny_time = f"CAST({ny_wall} AS TIME)"
+    ny_date = f"CAST({ny_wall} AS DATE)"
+    early_dates = ", ".join(f"DATE '{d}'" for d in EARLY_CLOSE_DATES_ET)
+    close = (
+        f"CASE WHEN {ny_date} IN ({early_dates}) "
+        f"THEN TIME '{_RTH_NY_EARLY_CLOSE}' ELSE TIME '{_RTH_NY_CLOSE}' END"
     )
-    return f"({ny_time} >= TIME '{_RTH_NY_OPEN}' AND {ny_time} < TIME '{_RTH_NY_CLOSE}')"
+    return f"({ny_time} >= TIME '{_RTH_NY_OPEN}' AND {ny_time} < {close})"
 
 #: DuckDB session bounds (contract §4.1 / LAKE-RESAMPLE-01).
 DEFAULT_THREADS = 4
@@ -774,7 +790,7 @@ class TickLakeReader:
         ``limit`` buckets; results are always returned in ascending bucket order.
         ``1d`` candles enforce ``session = 'REG'`` unless an explicit session is given
         (``session='ALL'`` disables the filter). For America/New_York session symbols the
-        daily path additionally applies a wall-clock 09:30 <= ET < 16:00 predicate, so RTH
+        daily path additionally applies a wall-clock 09:30 <= ET < close predicate, so RTH
         isolation holds even when ingested session labels are unreliable; UTC instruments
         (forex/crypto, see ``_is_utc_session_symbol``) aggregate the full day.
         """

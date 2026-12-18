@@ -9,7 +9,7 @@ import { applyTickToCandles, getBucketTimestamp } from '../lib/candleSynthesizer
 import { buildCandleFromTickSlice } from '../lib/tickSynthesizer';
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
-import { getEtUtcOffsetHours, getUtcTimeFromEt, isRthBar, isRthTick } from '../lib/timezones';
+import { getEtUtcOffsetHours, getUtcTimeFromEt, isRthBar, isRthTick, rthCloseMinutesEt } from '../lib/timezones';
 import type { MarketTick } from '../types';
 
 const EMPTY_TICKS: MarketTick[] = [];
@@ -537,9 +537,9 @@ export function useChartData({
         const offsetHours = getEtUtcOffsetHours(selectedDate);
         const startOfTodayMs = new Date(`${selectedDate}T00:00:00Z`).getTime() + (offsetHours * 3600000);
 
-        // Regular Trading Hours (09:30 AM to 16:00 PM Eastern Time)
+        // Regular Trading Hours: 09:30 ET to the close (16:00, or 13:00 on early-close days)
         const rthOpenMs = startOfTodayMs + (9.5 * 3600000);
-        const rthCloseMs = startOfTodayMs + (16 * 3600000);
+        const rthCloseMs = startOfTodayMs + rthCloseMinutesEt(selectedDate) * 60000;
 
         const sessionBarsMatch = Boolean(masterData && masterData.length > 0 &&
           (!masterData[0].symbol || masterData[0].symbol.toUpperCase() === ticker.toUpperCase()));
@@ -560,7 +560,7 @@ export function useChartData({
         const todayBars = candidateBars.filter(b => {
           if (!isRthBar(b, ticker)) return false;
           const bMs = new Date(b.time.replace(' ', 'T') + (b.time.includes('Z') ? '' : 'Z')).getTime();
-          // `< rthCloseMs`: the 16:00 minute is post-market.
+          // `< rthCloseMs`: the closing minute is post-market.
           if (!(bMs >= rthOpenMs && bMs <= effectiveCutoff && bMs < rthCloseMs)) return false;
           if (hasRealTape && bMs + 60000 > effectiveCutoff) return false;
           return true;

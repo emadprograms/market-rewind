@@ -62,6 +62,26 @@ const formatter = new Intl.DateTimeFormat('en-US', {
 
 let lastDay = -1;
 let dayOffset = 0; // in minutes
+let lastCloseDay = -1;
+let lastCloseMinutes = 16 * 60;
+
+/**
+ * NYSE days that close at 13:00 ET instead of 16:00 (O6). From NYSE Group's published holiday and
+ * early-closings calendars (2025-2027 and 2026-2028 releases), plus 2024. Extend each year.
+ * The backend keeps the same list in tick_lake_reader.py (EARLY_CLOSE_DATES_ET).
+ */
+export const EARLY_CLOSE_DATES_ET: ReadonlySet<string> = new Set([
+  '2024-07-03', '2024-11-29', '2024-12-24',
+  '2025-07-03', '2025-11-28', '2025-12-24',
+  '2026-11-27', '2026-12-24',
+  '2027-11-26',
+  '2028-07-03', '2028-11-24',
+]);
+
+/** Regular-hours close for an ET calendar date ("YYYY-MM-DD"), in minutes after ET midnight. */
+export function rthCloseMinutesEt(etDate: string | null | undefined): number {
+  return etDate && EARLY_CLOSE_DATES_ET.has(etDate) ? 13 * 60 : 16 * 60;
+}
 
 export function getSessionType(timestamp: number, ticker?: string): 'PRE' | 'RTH' | 'POST' | 'OTHER' {
   if (ticker) {
@@ -95,9 +115,18 @@ export function getSessionType(timestamp: number, ticker?: string): 'PRE' | 'RTH
   if (totalMinutes < 0) totalMinutes += 1440;
   if (totalMinutes >= 1440) totalMinutes -= 1440;
 
+  // Close for this instant's ET calendar day, for the early-close check. Cached per ET day: this
+  // function is hot, and building a date string per call is not free.
+  const etDayIndex = Math.floor((timestamp + dayOffset * 60) / 86400);
+  if (etDayIndex !== lastCloseDay) {
+    lastCloseDay = etDayIndex;
+    lastCloseMinutes = rthCloseMinutesEt(new Date(etDayIndex * 86400000).toISOString().slice(0, 10));
+  }
+  const closeMinutes = lastCloseMinutes;
+
   if (totalMinutes >= 240 && totalMinutes < 570) return 'PRE';
-  if (totalMinutes >= 570 && totalMinutes < 960) return 'RTH';
-  if (totalMinutes >= 960 && totalMinutes < 1200) return 'POST';
+  if (totalMinutes >= 570 && totalMinutes < closeMinutes) return 'RTH';
+  if (totalMinutes >= closeMinutes && totalMinutes < 1200) return 'POST';
   return 'OTHER';
 }
 
