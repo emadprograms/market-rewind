@@ -14,7 +14,20 @@ import type { MarketTick } from '../types';
 
 const EMPTY_TICKS: MarketTick[] = [];
 const inFlightTickFetches = new Set<string>();
-const INITIAL_CANDLE_LIMIT = 1500;
+/**
+ * Bars per load (O4). lightweight-charts v4 rebuilds every loaded bar on each write, so fewer bars
+ * means cheaper playback. The first load still covers the whole selected day (04:00-20:00 ET is 960
+ * one-minute bars) plus some context, so a 1m chart still shows bars before the open.
+ */
+const MAX_INITIAL_CANDLES = 1500;
+const MIN_INITIAL_CANDLES = 500;
+const CONTEXT_CANDLES = 300;
+const HISTORY_CHUNK_CANDLES = 1000;
+export function initialCandleLimit(timeframe: Timeframe): number {
+  const seconds = TF_SECONDS[timeframe] ?? 60;
+  const barsPerExtendedDay = Math.ceil((16 * 3600) / seconds);
+  return Math.min(MAX_INITIAL_CANDLES, Math.max(MIN_INITIAL_CANDLES, barsPerExtendedDay + CONTEXT_CANDLES));
+}
 
 interface UseChartDataParams {
   initialTicker: string;
@@ -272,7 +285,7 @@ export function useChartData({
         data = await streamingClient.getCandles(ticker, {
           timeframe,
           endTime: endBoundary,
-          limit: INITIAL_CANDLE_LIMIT,
+          limit: initialCandleLimit(timeframe),
           signal: abortCtrl.signal,
         });
       } catch (err: any) {
@@ -296,7 +309,7 @@ export function useChartData({
           const retryData = await streamingClient.getCandles(ticker, {
             timeframe,
             endTime: endBoundary,
-            limit: INITIAL_CANDLE_LIMIT,
+            limit: initialCandleLimit(timeframe),
             signal: abortCtrl.signal,
           });
           if (!cancelled && !abortCtrl.signal.aborted && retryData && retryData.length > 1) {
@@ -367,7 +380,7 @@ export function useChartData({
           const chunk = await streamingClient.getCandles(reqTicker, {
             timeframe: reqTf,
             endTime: currentEarliest,
-            limit: 5000,
+            limit: HISTORY_CHUNK_CANDLES,
           });
 
           // LIVE-CONTEXT-02: Discard obsolete response if context changed while in flight
