@@ -9,7 +9,7 @@ import { applyTickToCandles, getBucketTimestamp } from '../lib/candleSynthesizer
 import { buildCandleFromTickSlice } from '../lib/tickSynthesizer';
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
-import { getUtcTimeFromEt, isRthBar, isRthTick } from '../lib/timezones';
+import { getEtUtcOffsetHours, getUtcTimeFromEt, isRthBar, isRthTick } from '../lib/timezones';
 import type { MarketTick } from '../types';
 
 const EMPTY_TICKS: MarketTick[] = [];
@@ -521,11 +521,7 @@ export function useChartData({
 
     if (timeframe === '1D') {
       if (isReplayMode || globalTime) {
-        const probeDate = new Date(`${selectedDate}T14:00:00Z`);
-        const nyHour = new Intl.DateTimeFormat('en-US', { 
-          timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' 
-        }).format(probeDate);
-        const offsetHours = 14 - parseInt(nyHour, 10);
+        const offsetHours = getEtUtcOffsetHours(selectedDate);
         const startOfTodayMs = new Date(`${selectedDate}T00:00:00Z`).getTime() + (offsetHours * 3600000);
 
         // Regular Trading Hours (09:30 AM to 16:00 PM Eastern Time)

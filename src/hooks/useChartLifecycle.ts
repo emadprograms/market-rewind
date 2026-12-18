@@ -9,6 +9,7 @@ import { useChartPlugins } from './chart/useChartPlugins';
 import { useChartDrawings } from './chart/useChartDrawings';
 import { useChartViewport } from './chart/useChartViewport';
 import { getBucketTime, resolveDailyIndex, type DailyIndex } from '../lib/dailyIndex';
+import { formatDate } from '../lib/dateFormat';
 
 const getTickMs = (t: any): number => {
   if (!t) return 0;
@@ -567,17 +568,17 @@ export function useChartLifecycle({
         timeFormatter: (time: Time) => {
           const date = new Date((time as number) * 1000);
           if (timeframe === '1D') {
-            return date.toLocaleString('en-US', { timeZone: tz, month: 'short', day: 'numeric', year: 'numeric' });
+            return formatDate(date, 'en-US', { timeZone: tz, month: 'short', day: 'numeric', year: 'numeric' });
           }
-          return date.toLocaleString('en-US', { timeZone: tz, hour12: false, month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+          return formatDate(date, 'en-US', { timeZone: tz, hour12: false, month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
         }
       },
       timeScale: {
         timeVisible: timeframe !== '1D',
         tickMarkFormatter: (time: Time, tickMarkType: TickMarkType) => {
           const date = new Date((time as number) * 1000);
-          if (tickMarkType <= 2) return date.toLocaleString('en-US', { timeZone: tz, month: 'short', day: 'numeric' });
-          return date.toLocaleString('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false });
+          if (tickMarkType <= 2) return formatDate(date, 'en-US', { timeZone: tz, month: 'short', day: 'numeric' });
+          return formatDate(date, 'en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false });
         }
       }
     });

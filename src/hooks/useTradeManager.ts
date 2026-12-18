@@ -32,6 +32,9 @@ export function mostRecentOpenPosition<T extends { symbol: string; state: string
   return matching[matching.length - 1];
 }
 
+/** Tick arrays already registered as quote tapes, per account session object and symbol. */
+const registeredTapes = new WeakMap<object, Map<string, readonly MarketTick[]>>();
+
 export function getAskPrice(tick: MarketTick | null | undefined, fallbackPrice: number): number {
   if (tick && tick.ask != null && Number(tick.ask) > 0) {
     return Number(tick.ask);
@@ -75,7 +78,15 @@ export function useTradeManager({
   const [lastError, setLastError] = useState<string | null>(null);
 
   // -- reads from the one account ------------------------------------------
-  const accountState = useAccountStore((s) => s.state);
+  // Subscribe to the entity revision, not the whole state: the account publishes on every quote
+  // crossed (nearly every frame at 25x), and selecting `state` re-rendered every ChartUnit each time
+  // although positions and orders had not changed. They are read fresh whenever the revision moves.
+  const entityRevision = useAccountStore((s) => s.entityRevision);
+  const accountState = useMemo(
+    () => useAccountStore.getState().state,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [entityRevision],
+  );
   const totals = useAccountStore((s) => s.totals);
   const instruments = useAccountStore((s) => s.session);
 
@@ -119,15 +130,23 @@ export function useTradeManager({
     const ticks =
       ticksBySymbol[symbol] ?? (bufferedTicks.some((t) => t.symbol?.toUpperCase() === symbol) ? bufferedTicks : []);
     if (ticks.length === 0) return;
-    useAccountStore.getState().registerTape(symbol, quotesFromTicks(ticks, symbol, rules));
+    // Every chart on a symbol runs this effect. Converting and registering the same tape once per
+    // chart (4x for a 4-chart layout on one ticker) is skipped when this account session already
+    // holds exactly this tick array for the symbol.
+    const account = useAccountStore.getState();
+    let bySymbol = registeredTapes.get(account.session);
+    if (!bySymbol) {
+      bySymbol = new Map();
+      registeredTapes.set(account.session, bySymbol);
+    }
+    if (bySymbol.get(symbol) === ticks) return;
+    bySymbol.set(symbol, ticks);
+    account.registerTape(symbol, quotesFromTicks(ticks, symbol, rules));
   }, [bufferedTicks, ticksBySymbol, symbol, rulesFor]);
 
-  // -- the current tick, for display only ----------------------------------
-  const currentTick = usePlaybackStore((state) => state.latestTickBySymbol?.[symbol] ?? state.currentTick);
-
-  const fallbackPrice = chartData && chartData.length > 0 ? chartData[chartData.length - 1].close : 0;
-  const askPrice = getAskPrice(currentTick, fallbackPrice);
-  const bidPrice = getBidPrice(currentTick, fallbackPrice);
+  // (No per-tick subscription here: this hook runs in every ChartUnit, and subscribing to the
+  // latest tick re-rendered each chart on every tick only to compute a bid/ask nothing displayed.
+  // Use getAskPrice/getBidPrice with the store's tick where a price is actually needed.)
 
   /**
    * The most recent open position on this symbol, in the legacy shape.
@@ -242,8 +261,6 @@ export function useTradeManager({
     openPositions,
     closePosition,
     amendProtection,
-    askPrice,
-    bidPrice,
     lastError,
     /** False when the simulated account has no rules for this chart's instrument. */
     isTradeable,

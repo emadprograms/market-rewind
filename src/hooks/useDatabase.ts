@@ -30,9 +30,11 @@ export function useDatabase() {
             setTickers(symList);
             setIsDbLoaded(true);
             setIsStreamingConnected(true);
+            // The lake's status reports tick_count as null (counting is a full-lake scan), and a
+            // hard-coded '101.4M' used to stand in for it. Show the count only when it is real.
             const totalTicks = status.streaming_db?.tick_count || 0;
-            const totalM = totalTicks > 0 ? (totalTicks / 1_000_000).toFixed(1) : '101.4';
-            setDbStatus(`Streaming DuckDB Connected (${totalM}M Ticks • ${symList.length} Symbols)`);
+            const tickPart = totalTicks > 0 ? `${(totalTicks / 1_000_000).toFixed(1)}M Ticks • ` : '';
+            setDbStatus(`Streaming DuckDB Connected (${tickPart}${symList.length} Symbols)`);
             setIsLoading(false);
             return;
           }

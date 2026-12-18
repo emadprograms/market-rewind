@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { createChart, IChartApi, ISeriesApi, Time, TickMarkType } from 'lightweight-charts';
+import { formatDate } from '../../lib/dateFormat';
 import type { Timeframe } from '../../types';
 
 interface UseChartInitParams {
@@ -57,7 +58,7 @@ export function useChartInit({
       localization: {
         timeFormatter: (time: Time) => {
           const date = new Date((time as number) * 1000);
-          return date.toLocaleString('en-US', { hour12: false, month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+          return formatDate(date, 'en-US', { hour12: false, month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
         }
       },
       timeScale: {
@@ -68,8 +69,8 @@ export function useChartInit({
         rightOffset: 15,
         tickMarkFormatter: (time: Time, tickMarkType: TickMarkType) => {
           const date = new Date((time as number) * 1000);
-          if (tickMarkType <= 2) return date.toLocaleString('en-US', { month: 'short', day: 'numeric' });
-          return date.toLocaleString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+          if (tickMarkType <= 2) return formatDate(date, 'en-US', { month: 'short', day: 'numeric' });
+          return formatDate(date, 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
         }
       },
       handleScroll: true,

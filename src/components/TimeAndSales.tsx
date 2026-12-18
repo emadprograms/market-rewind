@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useMemo } from 'react';
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
+import { formatDate } from '../lib/dateFormat';
 import { getTzForTicker } from '../lib/timezones';
 import type { MarketTick } from '../types';
 import { X, Activity } from 'lucide-react';
@@ -103,7 +104,7 @@ export function TimeAndSales({ isOpen, onClose, symbol }: TimeAndSalesProps) {
     const ms = isoToMs(isoTime);
     if (!ms) return '--:--:--';
     const date = new Date(ms);
-    const timeStr = date.toLocaleTimeString('en-US', {
+    const timeStr = formatDate(date, 'en-US', {
       timeZone: tz,
       hour12: false,
       hour: '2-digit',

@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useRef } from 'react';
 import { Play, Pause, SkipForward, SkipBack, RotateCcw, ListFilter, ArrowRight } from 'lucide-react';
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
+import { formatDate } from '../lib/dateFormat';
 import { getTzForTicker, getTzLabel, getUtcTimeFromEt } from '../lib/timezones';
 
 interface PlaybackBarProps {
@@ -15,6 +16,9 @@ interface PlaybackBarProps {
   onNextSymbol?: () => void;
   nextSymbol?: string;
 }
+
+/** Built once: `Number#toLocaleString(undefined, opts)` constructs a NumberFormat per call. */
+const PNL_FORMAT = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function PlaybackBar({
   totalRealized,
@@ -60,8 +64,8 @@ export function PlaybackBar({
     const tz = getTzForTicker(sessionTicker);
     const dataTime = bufferedTicks[0]?.time ?? masterData[0]?.time ?? (currentTime !== null ? new Date(currentTime).toISOString() : '');
     const dateStr = dataTime 
-      ? (dataTime.includes('T') ? new Date(dataTime.replace(' ', 'T')).toLocaleDateString('en-CA', { timeZone: tz }) : dataTime.split(' ')[0])
-      : (currentTime !== null ? new Date(currentTime).toLocaleDateString('en-CA', { timeZone: tz }) : '');
+      ? (dataTime.includes('T') ? formatDate(new Date(dataTime.replace(' ', 'T')), 'en-CA', { timeZone: tz }) : dataTime.split(' ')[0])
+      : (currentTime !== null ? formatDate(currentTime, 'en-CA', { timeZone: tz }) : '');
 
     const getMsForTimeStr = (date: string, hhMm: string): number => {
       if (tz === 'America/New_York') {
@@ -181,7 +185,7 @@ export function PlaybackBar({
     }
 
     const tz = getTzForTicker(sessionTicker);
-    const dateStr = new Date(minTime).toLocaleDateString('en-CA', { timeZone: tz });
+    const dateStr = formatDate(minTime, 'en-CA', { timeZone: tz });
 
     const getMsForTimeStr = (hhMm: string): number => {
       if (tz === 'America/New_York') {
@@ -193,7 +197,7 @@ export function PlaybackBar({
     };
 
     const formatMark = (ms: number) => {
-      return new Date(ms).toLocaleTimeString('en-US', {
+      return formatDate(ms, 'en-US', {
         timeZone: tz,
         hour: '2-digit',
         minute: '2-digit',
@@ -299,7 +303,7 @@ export function PlaybackBar({
       const ss = parts[2] ? parts[2].padStart(2, '0') : '00';
       const baseMs = currentTime || minTime || Date.now();
       const tz = getTzForTicker(sessionTicker);
-      const dateStr = new Date(baseMs).toLocaleDateString('en-CA', { timeZone: tz });
+      const dateStr = formatDate(baseMs, 'en-CA', { timeZone: tz });
       const targetUtcStr = getUtcTimeFromEt(dateStr, `${hh}:${mm}`);
       let targetMs = new Date(targetUtcStr.replace(' ', 'T') + 'Z').getTime();
       targetMs += parseInt(ss, 10) * 1000;
@@ -313,7 +317,7 @@ export function PlaybackBar({
   const formatTimeOnly = (ms: number | null) => {
     if (!ms) return '--:--:--';
     const tz = getTzForTicker(sessionTicker);
-    return new Date(ms).toLocaleString('en-US', { 
+    return formatDate(ms, 'en-US', {
       timeZone: tz,
       hour: '2-digit',
       minute: '2-digit',
@@ -328,7 +332,7 @@ export function PlaybackBar({
     const label = getTzLabel(tz);
 
     const date = new Date(ms);
-    const timeStr = date.toLocaleString('en-US', { 
+    const timeStr = formatDate(date, 'en-US', {
       timeZone: tz,
       hour: '2-digit',
       minute: '2-digit',
@@ -354,12 +358,15 @@ export function PlaybackBar({
   const currentDateStr = useMemo(() => {
     if (!currentTime) return '';
     const tz = getTzForTicker(sessionTicker);
-    return new Date(currentTime).toLocaleDateString('en-CA', { timeZone: tz });
+    return formatDate(currentTime, 'en-CA', { timeZone: tz });
   }, [currentTime, sessionTicker]);
 
-  const canPlay = bufferedTicks.length > 0 || (
-    Boolean(currentDateStr) && masterData.some((b) => b.time.startsWith(currentDateStr))
+  // Memoised: this scanned all ~5000 bars on every playback frame.
+  const hasBarsForCurrentDate = useMemo(
+    () => Boolean(currentDateStr) && masterData.some((b) => b.time.startsWith(currentDateStr)),
+    [masterData, currentDateStr],
   );
+  const canPlay = bufferedTicks.length > 0 || hasBarsForCurrentDate;
 
   return (
     <div 
@@ -378,13 +385,13 @@ export function PlaybackBar({
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
           <span style={{ color: 'var(--text-secondary)' }}>R:</span>
           <span style={{ color: totalRealized >= 0 ? '#26a69a' : '#ef5350' }}>
-            {totalRealized >= 0 ? '+' : ''}{totalRealized.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {totalRealized >= 0 ? '+' : ''}{PNL_FORMAT.format(totalRealized)}
           </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
           <span style={{ color: 'var(--text-secondary)' }}>U:</span>
           <span style={{ color: totalUnrealized >= 0 ? '#26a69a' : '#ef5350' }}>
-            {totalUnrealized >= 0 ? '+' : ''}{totalUnrealized.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {totalUnrealized >= 0 ? '+' : ''}{PNL_FORMAT.format(totalUnrealized)}
           </span>
         </div>
       </div>

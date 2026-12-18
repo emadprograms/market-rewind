@@ -10,6 +10,8 @@ import argparse
 import asyncio
 from datetime import datetime
 from aiohttp import web, WSMsgType
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 # Add repository root to python path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
@@ -19,6 +21,19 @@ from backend.streaming_service.tick_lake_reader import (
     LakeReaderError,
     LakeUnavailableError,
 )
+
+# Lake queries are synchronous DuckDB calls. Run inline in an async handler, each one blocked the
+# event loop, so the requests a session start fires in parallel (session bars, every chart's
+# candles, each symbol's tick pages) were served one after another. Each query opens its own
+# in-memory DuckDB connection and DuckDB releases the GIL while executing, so a small pool runs
+# them concurrently; the bound keeps peak memory in check (each session is capped at 2GB).
+_QUERY_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="lake-query")
+
+
+async def run_query(fn, *args, **kwargs):
+    """Run a blocking lake call (and its JSON encoding, when asked) off the event loop."""
+    return await asyncio.get_running_loop().run_in_executor(_QUERY_POOL, partial(fn, *args, **kwargs))
+
 
 # Optional orjson for maximum serialization speed
 try:
@@ -44,7 +59,7 @@ class ReplaySession:
 
     async def load_ticks(self, symbol: str, start_time: str = None, limit: int = 20000):
         self.symbol = symbol.upper()
-        self.ticks_buffer = self.db.query_ticks(
+        self.ticks_buffer = await run_query(self.db.query_ticks,
             symbol=self.symbol,
             start_time=start_time,
             limit=limit,
@@ -255,10 +270,10 @@ class StreamingApp:
 
     async def handle_status(self, request):
         try:
-            self.db.ensure_ready()
+            await run_query(self.db.ensure_ready)
         except LakeReaderError as exc:
             return lake_error_response(exc)
-        status = self.db.get_status()
+        status = await run_query(self.db.get_status)
         return web.Response(text=json_dumps(status), content_type="application/json")
 
     async def handle_symbols(self, request):
@@ -267,7 +282,7 @@ class StreamingApp:
         # client discards. Kept opt-in so the existing response contract is unchanged.
         names_only = (request.query.get("names_only") or "").strip().lower() in {"1", "true", "yes"}
         try:
-            symbols = self.db.get_symbol_names() if names_only else self.db.get_symbols()
+            symbols = await run_query(self.db.get_symbol_names if names_only else self.db.get_symbols)
         except LakeReaderError as exc:
             return lake_error_response(exc)
         return web.Response(text=json_dumps(symbols), content_type="application/json")
@@ -275,7 +290,7 @@ class StreamingApp:
     async def handle_symbol_summary(self, request):
         symbol = request.match_info.get("symbol", "")
         try:
-            summary = self.db.get_symbol_summary(symbol)
+            summary = await run_query(self.db.get_symbol_summary, symbol)
         except LakeReaderError as exc:
             return lake_error_response(exc)
         if not summary:
@@ -303,12 +318,12 @@ class StreamingApp:
                 # Time & Sales: reverse-chronological tape with computed spread (§4.2).
                 # Time bounds are forwarded so a bounded desc query narrows the tape.
                 window = offset + limit if limit else 0
-                tape = self.db.query_tape(
+                tape = await run_query(self.db.query_tape,
                     symbol, limit=window, start_time=start_time, end_time=end_time
                 )
                 ticks = tape[offset:] if limit else []
             else:
-                ticks = self.db.query_ticks(
+                ticks = await run_query(self.db.query_ticks,
                     symbol=symbol,
                     start_time=start_time,
                     end_time=end_time,
@@ -318,7 +333,7 @@ class StreamingApp:
                 )
         except LakeReaderError as exc:
             return lake_error_response(exc)
-        return web.Response(text=json_dumps(ticks), content_type="application/json")
+        return web.Response(text=await run_query(json_dumps, ticks), content_type="application/json")
 
     async def handle_tape(self, request):
         symbol = request.query.get("symbol")
@@ -335,12 +350,12 @@ class StreamingApp:
             return bad_request("'limit' must be non-negative")
 
         try:
-            tape = self.db.query_tape(
+            tape = await run_query(self.db.query_tape,
                 symbol, limit=limit, start_time=start_time, end_time=end_time
             )
         except LakeReaderError as exc:
             return lake_error_response(exc)
-        return web.Response(text=json_dumps(tape), content_type="application/json")
+        return web.Response(text=await run_query(json_dumps, tape), content_type="application/json")
 
     async def handle_candles(self, request):
         symbol = request.query.get("symbol")
@@ -360,7 +375,7 @@ class StreamingApp:
             return bad_request("'limit' must be non-negative")
 
         try:
-            candles = self.db.query_candles(
+            candles = await run_query(self.db.query_candles,
                 symbol=symbol,
                 timeframe=timeframe,
                 start_time=start_time,
@@ -371,7 +386,7 @@ class StreamingApp:
             )
         except LakeReaderError as exc:
             return lake_error_response(exc)
-        return web.Response(text=json_dumps(candles), content_type="application/json")
+        return web.Response(text=await run_query(json_dumps, candles), content_type="application/json")
 
     async def handle_ws_replay(self, request):
         ws = web.WebSocketResponse()

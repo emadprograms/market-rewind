@@ -92,6 +92,10 @@ interface ReplayEvent {
   readonly command?: CommandRecord;
 }
 
+/** Bounded history: the newest entries are kept. Only tests and diagnostics read these logs. */
+const MOVEMENT_LOG_LIMIT = 1000;
+const NOTICE_LOG_LIMIT = 200;
+
 export class ReplaySession {
   private readonly instruments: InstrumentRules[];
   private readonly profile: LatencyProfile;
@@ -104,6 +108,14 @@ export class ReplaySession {
   private tapes = new Map<string, Map<number, Quote>>();
   /** Insertion order per symbol, so equal-time quotes keep their source order. */
   private tapeOrder = new Map<string, number[]>();
+  /**
+   * Per symbol: the tape in delivery order (time, then source order), and seq -> source position.
+   * Rebuilt only when a tape is replaced or merged. Movement used to scan every quote of every tape
+   * on every frame, and the delivery sort looked a quote's source position up with `indexOf` over
+   * the whole tape inside the comparator; both are now binary searches / O(1) lookups.
+   */
+  private deliveryOrder = new Map<string, Quote[]>();
+  private sourcePosition = new Map<string, Map<number, number>>();
 
   private commands: CommandRecord[] = [];
   private exposed = new Set<string>();
@@ -170,6 +182,7 @@ export class ReplaySession {
     }
     this.tapes.set(key, bySeq);
     this.tapeOrder.set(key, order);
+    this.reindex(key);
   }
 
   /** Merge additional quotes into an existing tape. Used when a page of history is prepended. */
@@ -183,7 +196,49 @@ export class ReplaySession {
     }
     this.tapes.set(key, bySeq);
     this.tapeOrder.set(key, order);
+    this.reindex(key);
     this.noticeLog.push(`${reason}: ${symbol} tape now holds ${bySeq.size} unique quotes.`);
+  }
+
+  /** Rebuild a symbol's delivery-ordered array and source-position map. O(n log n), per tape change. */
+  private reindex(key: string): void {
+    const bySeq = this.tapes.get(key)!;
+    const order = this.tapeOrder.get(key)!;
+    const position = new Map<number, number>();
+    const sorted: Quote[] = new Array(order.length);
+    for (let i = 0; i < order.length; i++) {
+      position.set(order[i], i);
+      sorted[i] = bySeq.get(order[i])!;
+    }
+    // Stable sort: equal times keep source order, exactly the old comparator's tie-break.
+    sorted.sort((a, b) => a.replayMs - b.replayMs);
+    this.deliveryOrder.set(key, sorted);
+    this.sourcePosition.set(key, position);
+  }
+
+  /** Index of the first quote in `sorted` with replayMs > ms. */
+  private static firstAfter(sorted: readonly Quote[], ms: number): number {
+    let lo = 0, hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid].replayMs > ms) hi = mid; else lo = mid + 1;
+    }
+    return lo;
+  }
+
+  /** Keep the notice log bounded. Called only at the start of a movement (rebranch slices it). */
+  private trimNotices(): void {
+    if (this.noticeLog.length > 2 * NOTICE_LOG_LIMIT) {
+      this.noticeLog = this.noticeLog.slice(-NOTICE_LOG_LIMIT);
+    }
+  }
+
+  /** Keep the movement log bounded: one record per frame grew without limit during playback. */
+  private recordMovement(record: MovementRecord): void {
+    this.movements.push(record);
+    if (this.movements.length > 2 * MOVEMENT_LOG_LIMIT) {
+      this.movements = this.movements.slice(-MOVEMENT_LOG_LIMIT);
+    }
   }
 
   /**
@@ -218,10 +273,10 @@ export class ReplaySession {
   private quotesBetween(fromMsExclusive: number, toMsInclusive: number, symbolsFilter?: Set<string>): Quote[] {
     if (toMsInclusive < fromMsExclusive) return [];
     const out: Quote[] = [];
-    for (const [symbol, tape] of this.tapes) {
+    for (const [symbol, sorted] of this.deliveryOrder) {
       if (symbolsFilter && !symbolsFilter.has(symbol)) continue;
-      for (const quote of tape.values()) {
-        if (quote.replayMs > fromMsExclusive && quote.replayMs <= toMsInclusive) out.push(quote);
+      for (let i = ReplaySession.firstAfter(sorted, fromMsExclusive); i < sorted.length && sorted[i].replayMs <= toMsInclusive; i++) {
+        out.push(sorted[i]);
       }
     }
     return this.inDeliveryOrder(out);
@@ -237,10 +292,10 @@ export class ReplaySession {
    */
   private undeliveredQuotes(toMsInclusive: number): Quote[] {
     const out: Quote[] = [];
-    for (const [symbol, tape] of this.tapes) {
+    for (const [symbol, sorted] of this.deliveryOrder) {
       const floor = this.lastDeliveredBySymbol.get(symbol) ?? Number.NEGATIVE_INFINITY;
-      for (const quote of tape.values()) {
-        if (quote.replayMs > floor && quote.replayMs <= toMsInclusive) out.push(quote);
+      for (let i = ReplaySession.firstAfter(sorted, floor); i < sorted.length && sorted[i].replayMs <= toMsInclusive; i++) {
+        out.push(sorted[i]);
       }
     }
     return this.inDeliveryOrder(out);
@@ -251,11 +306,8 @@ export class ReplaySession {
    * so that the ordering is fully determined even when two tapes share a timestamp.
    */
   private inDeliveryOrder(quotes: Quote[]): Quote[] {
-    const orderIndex = (q: Quote): number => {
-      const order = this.tapeOrder.get(q.symbol.toUpperCase());
-      const index = order ? order.indexOf(q.seq) : -1;
-      return index;
-    };
+    const orderIndex = (q: Quote): number =>
+      this.sourcePosition.get(q.symbol.toUpperCase())?.get(q.seq) ?? -1;
     return quotes.sort(
       (a, b) =>
         a.replayMs - b.replayMs ||
@@ -289,14 +341,13 @@ export class ReplaySession {
 
     let earliestEnd = Number.POSITIVE_INFINITY;
     for (const symbol of this.exposed) {
-      const tape = this.tapes.get(symbol);
-      if (!tape || tape.size === 0) {
+      const sorted = this.deliveryOrder.get(symbol);
+      if (!sorted || sorted.length === 0) {
         // No tape at all for an exposed symbol: freeze immediately rather than guess a price.
         return { limitMs: this.cursorMs, frozen: true, reason: 'MISSING_TAPE' };
       }
-      let last = Number.NEGATIVE_INFINITY;
-      for (const quote of tape.values()) last = Math.max(last, quote.replayMs);
-      earliestEnd = Math.min(earliestEnd, last);
+      // Sorted by time, so the tape's end is its last element (was a full scan per frame).
+      earliestEnd = Math.min(earliestEnd, sorted[sorted.length - 1].replayMs);
     }
 
     if (targetMs > earliestEnd) return { limitMs: earliestEnd, frozen: true, reason: 'TAPE_EXHAUSTED' };
@@ -319,6 +370,7 @@ export class ReplaySession {
       );
     }
 
+    this.trimNotices();
     const { limitMs, frozen, reason: frozenReason } = this.clampToExposure(targetMs);
     const fromMs = this.cursorMs;
     const eventsBefore = this.engine.eventLog().length;
@@ -348,7 +400,7 @@ export class ReplaySession {
       frozen,
       frozenReason,
     };
-    this.movements.push(record);
+    this.recordMovement(record);
     if (frozen) {
       this.noticeLog.push(
         `Advancement frozen at ${fmt(this.cursorMs)}: ${frozenReason === 'MISSING_TAPE'
@@ -428,6 +480,7 @@ export class ReplaySession {
     this.lastDeliveredBySymbol.clear();
     this.movementSeq = this.movementSeq; // movement history is monotonic across a branch
 
+    this.trimNotices();
     const noticesBefore = this.noticeLog.length;
     if (truncated > 0) {
       this.noticeLog.push(
@@ -464,7 +517,7 @@ export class ReplaySession {
       frozenReason: null,
     };
     const notices = this.noticeLog.slice(noticesBefore);
-    this.movements.push(record);
+    this.recordMovement(record);
     return { ...record, notices };
   }
 
@@ -521,7 +574,7 @@ export class ReplaySession {
       frozen: false,
       frozenReason: null,
     };
-    this.movements.push(record);
+    this.recordMovement(record);
     return { ...record, notices };
   }
 

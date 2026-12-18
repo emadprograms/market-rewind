@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { usePlaybackStore } from '../store/usePlaybackStore';
-import { getYesterdayDate } from '../lib/timezones';
+import { getYesterdayDate, getUtcTimeFromEt as utcFromEt } from '../lib/timezones';
 
 export function useSession(tickers: string[]) {
   const [selectedDate, setSelectedDate] = useState<string>(() => {
@@ -38,17 +38,7 @@ export function useSession(tickers: string[]) {
     localStorage.setItem('lastUsedTicker', sessionTicker);
   }, [sessionTicker]);
 
-  const getUtcTimeFromEt = useCallback((dateStr: string, etTimeStr: string) => {
-    const probeDate = new Date(`${dateStr}T14:00:00Z`);
-    const nyHour = new Intl.DateTimeFormat('en-US', { 
-      timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' 
-    }).format(probeDate);
-    const offsetHours = 14 - parseInt(nyHour, 10);
-    const [hh, mm] = etTimeStr.split(':');
-    const localMs = new Date(`${dateStr}T${hh}:${mm}:00Z`).getTime();
-    const targetUtcDate = new Date(localMs + (offsetHours * 3600000));
-    return targetUtcDate.toISOString().replace('T', ' ').substring(0, 19);
-  }, []);
+  const getUtcTimeFromEt = useCallback((dateStr: string, etTimeStr: string) => utcFromEt(dateStr, etTimeStr), []);
 
   const syncStoreTime = useCallback((dateStr: string, timeStr: string) => {
     const targetTimeStr = getUtcTimeFromEt(dateStr, timeStr);

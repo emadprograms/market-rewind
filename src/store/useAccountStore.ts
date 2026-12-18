@@ -33,6 +33,13 @@ export interface AccountStoreState {
   session: ReplaySession;
   state: AccountState;
   totals: AccountTotals;
+  /**
+   * Bumped only when orders or positions may have changed (an engine event was emitted, a command
+   * ran, or the movement was not plain playback). Quote-only frames publish a new `state` but leave
+   * this alone, so entity readers (every ChartUnit's useTradeManager) need not re-render per frame.
+   * The engine mutates entities in place, always together with an emitted event.
+   */
+  entityRevision: number;
   /** Bumped whenever the engine produces a new event, so views can re-render. */
   revision: number;
   notices: readonly string[];
@@ -93,6 +100,18 @@ function rulesFor(list: InstrumentRules[], symbol: string): InstrumentRules | nu
   }
 }
 
+function sameTotals(a: AccountTotals, b: AccountTotals): boolean {
+  return (
+    a.realizedPnl === b.realizedPnl &&
+    a.unrealizedPnl === b.unrealizedPnl &&
+    a.totalPnl === b.totalPnl &&
+    a.openPositionCount === b.openPositionCount &&
+    a.openOrderCount === b.openOrderCount &&
+    a.countedPositionIds.length === b.countedPositionIds.length &&
+    a.countedPositionIds.every((id, i) => id === b.countedPositionIds[i])
+  );
+}
+
 export const useAccountStore = create<AccountStoreState>((set, get) => {
   // The account trades everything in the registry, not BTCUSD alone. This default was the last gate
   // that refused an equity chart: the UI registries could be widened all they liked, but an order for
@@ -101,9 +120,16 @@ export const useAccountStore = create<AccountStoreState>((set, get) => {
   let profile: LatencyProfile = trainingProfile();
   let session = new ReplaySession({ sessionId: 'account-1', instruments, profile, startMs: 0 });
 
-  const publish = () => {
+  const publish = (entitiesChanged = true) => {
     const state = session.state();
-    set((prev) => ({ state, totals: projectAccountTotals(state), revision: prev.revision + 1 }));
+    const nextTotals = projectAccountTotals(state);
+    set((prev) => ({
+      state,
+      // Same object when nothing changed, so a totals-only subscriber (App) does not re-render.
+      totals: sameTotals(prev.totals, nextTotals) ? prev.totals : nextTotals,
+      revision: prev.revision + 1,
+      entityRevision: entitiesChanged ? prev.entityRevision + 1 : prev.entityRevision,
+    }));
   };
 
   return {
@@ -111,6 +137,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => {
     state: session.state(),
     totals: projectAccountTotals(session.state()),
     revision: 0,
+    entityRevision: 0,
     notices: [],
     frozen: false,
     frozenReason: null,
@@ -218,8 +245,13 @@ export const useAccountStore = create<AccountStoreState>((set, get) => {
       const meaningful = report.quotesFed > 0 || report.reason !== 'PLAY' || report.frozen !== wasFrozen;
       if (!meaningful) return result;
 
-      set({ notices: [...session.notices], frozen: report.frozen, frozenReason: report.frozenReason });
-      publish();
+      // Notices only change with events or non-play movements; a quote-only frame (nearly every
+      // frame at 25x) skips the copy and the extra store notification.
+      const entitiesChanged = report.eventsEmitted > 0 || report.reason !== 'PLAY';
+      if (entitiesChanged || report.frozen !== wasFrozen) {
+        set({ notices: [...session.notices], frozen: report.frozen, frozenReason: report.frozenReason });
+      }
+      publish(entitiesChanged);
       return result;
     },
 
