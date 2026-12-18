@@ -238,6 +238,16 @@ export const getBarSynthesizedPrice = (bar: RawBar, targetTimeMs: number): numbe
  * `advanceSimulationTime`'s internal rewind branch reuses this core with the flag off, so a
  * per-frame call can never trigger a React rebuild.
  */
+/**
+ * The end of the loaded session: the later of the last tick and the close of the last 1m bar.
+ * Step and seek both use it, so stepping can reach the same end a seek can (O7).
+ */
+const sessionEndMs = (bufferedTicks: MarketTick[], masterData: { time: string }[]): number | null => {
+  const lastTickMs = bufferedTicks.length > 0 ? isoToMs(bufferedTicks[bufferedTicks.length - 1].time) : null;
+  const lastBarMs = masterData.length > 0 ? isoToMs(masterData[masterData.length - 1].time) + 60000 : null;
+  return lastTickMs !== null && lastBarMs !== null ? Math.max(lastTickMs, lastBarMs) : (lastTickMs ?? lastBarMs);
+};
+
 const computeSeekPatch = (
   state: PlaybackState,
   targetMs: number,
@@ -245,9 +255,7 @@ const computeSeekPatch = (
 ): Partial<PlaybackState> => {
   const { bufferedTicks, ticksBySymbol, masterData, isPaused } = state;
   const seekPatch = bumpSeekEpoch ? { seekEpoch: state.seekEpoch + 1 } : {};
-  const lastTickMs = bufferedTicks.length > 0 ? isoToMs(bufferedTicks[bufferedTicks.length - 1].time) : null;
-  const lastBarMs = masterData.length > 0 ? isoToMs(masterData[masterData.length - 1].time) + 60000 : null;
-  const maxMs = (lastTickMs !== null && lastBarMs !== null) ? Math.max(lastTickMs, lastBarMs) : (lastTickMs ?? lastBarMs);
+  const maxMs = sessionEndMs(bufferedTicks, masterData);
   const reachedEnd = maxMs !== null && targetMs >= maxMs;
 
   if (bufferedTicks.length === 0) {
@@ -652,9 +660,8 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     const stepMs = stepMinutes * 60000;
     let targetMs = Math.ceil((currentMs + 1000) / stepMs) * stepMs;
 
-    const lastTickMs = bufferedTicks.length > 0 ? isoToMs(bufferedTicks[bufferedTicks.length - 1].time) : null;
-    const lastBarMs = masterData.length > 0 ? isoToMs(masterData[masterData.length - 1].time) : null;
-    const maxMs = (lastTickMs !== null && lastBarMs !== null) ? Math.max(lastTickMs, lastBarMs) : (lastTickMs ?? lastBarMs);
+    // Same end as a seek (O7): the last bar's close, not its start.
+    const maxMs = sessionEndMs(bufferedTicks, masterData);
 
     if (maxMs !== null) {
       if (currentMs >= maxMs) {
