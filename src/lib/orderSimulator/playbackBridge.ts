@@ -178,15 +178,19 @@ export function syncSessionToPlayback(
   if (prev && prev.currentTime === next.currentTime) {
     return { acted: false, reason, report: null, skipped: next.isPaused ? 'PAUSED' : 'STATIONARY' };
   }
-  // Moving backwards outside an explicit seek is a branch, and a branch is destructive: refuse.
-  if (prev && next.currentTime !== null && prev.currentTime !== null && next.currentTime < prev.currentTime && reason !== 'SEEK_BACKWARD') {
-    return { acted: false, reason, report: null, skipped: 'BACKWARD_WITHOUT_SEEK' };
-  }
-
-  // A rewind must go through seekTo so it rebranches; a forward move replays the crossed path.
-  if (reason === 'SEEK_BACKWARD') {
+  // The playhead is the source of truth for time, so the account follows it wherever it goes.
+  // Any target behind the account's own clock is a rewind and goes through seekTo, which rebranches.
+  //
+  // BUGFIX: a backward move without a seek-epoch bump used to be refused ("a branch is destructive").
+  // The app makes exactly that move when a date is picked (`setCurrentTime` before `seekTickTime`),
+  // so the account stayed on the default date while the playhead went to the chosen one. The next
+  // seek then looked stationary, and the first play frame called `advanceTo` backwards, which threw
+  // inside the playback store's subscriber and stopped playback after a single frame: orders never
+  // priced or filled, the tape never streamed. Comparing against the session's own clock, not only
+  // the previous snapshot, also keeps the two from drifting apart for any other reason.
+  if (target < session.nowMs || reason === 'SEEK_BACKWARD') {
     const report = session.seekTo(target);
-    return { acted: true, reason, report, skipped: null };
+    return { acted: true, reason: 'SEEK_BACKWARD', report, skipped: null };
   }
 
   const report = session.advanceTo(target, reason === 'SEEK_FORWARD' ? 'SEEK_FORWARD' : reason);

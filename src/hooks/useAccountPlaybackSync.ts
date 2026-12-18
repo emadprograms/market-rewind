@@ -35,9 +35,16 @@ export function useAccountPlaybackSync(): void {
 
     const sync = (state: ReturnType<typeof usePlaybackStore.getState>) => {
       const next = snapshotOf(state);
-      // Read the store fresh every time: `configure` replaces the session, so a captured reference
-      // would advance an engine nobody is looking at.
-      useAccountStore.getState().syncFromPlayback(prev, next);
+      try {
+        // Read the store fresh every time: `configure` replaces the session, so a captured reference
+        // would advance an engine nobody is looking at.
+        useAccountStore.getState().syncFromPlayback(prev, next);
+      } catch (e) {
+        // This runs inside the playback store's own `set`. An error thrown here escapes into the
+        // caller, which on a play frame is the animation loop, and the loop never schedules its next
+        // frame: one account error used to freeze the whole replay. Report it and keep playing.
+        console.error('[account] could not follow the playhead:', e);
+      }
       prev = next;
     };
 

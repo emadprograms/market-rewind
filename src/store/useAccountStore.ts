@@ -146,6 +146,8 @@ export const useAccountStore = create<AccountStoreState>((set, get) => {
       if (nextInstruments) instruments = nextInstruments;
       if (nextProfile) profile = nextProfile;
       session = new ReplaySession({ sessionId: sessionId ?? session.currentSessionId, instruments, profile, startMs: 0 });
+      // Keep the exposed handle on the live session: tape registration is keyed on it.
+      set({ session });
       publish();
     },
 
@@ -242,7 +244,11 @@ export const useAccountStore = create<AccountStoreState>((set, get) => {
       // source of truth; React only needs to hear about it when something actually changed — quotes
       // were consumed, the movement was not an ordinary play step, or the freeze lifted or landed.
       const wasFrozen = get().frozen;
-      const meaningful = report.quotesFed > 0 || report.reason !== 'PLAY' || report.frozen !== wasFrozen;
+      // Events count too: a MARKET order fills when its latency deadline runs out, which can happen
+      // on a frame that delivered no new quote. Without this the fill stayed inside the session and the
+      // UI never heard about it, so the position badge and the account never updated.
+      const meaningful =
+        report.quotesFed > 0 || report.eventsEmitted > 0 || report.reason !== 'PLAY' || report.frozen !== wasFrozen;
       if (!meaningful) return result;
 
       // Notices only change with events or non-play movements; a quote-only frame (nearly every

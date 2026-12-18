@@ -43,9 +43,11 @@ export function useSession(tickers: string[]) {
   const syncStoreTime = useCallback((dateStr: string, timeStr: string) => {
     const targetTimeStr = getUtcTimeFromEt(dateStr, timeStr);
     const targetMs = new Date(targetTimeStr.replace(' ', 'T') + 'Z').getTime();
-    usePlaybackStore.getState().setCurrentTime(targetMs);
-    usePlaybackStore.getState().seekTickTime(targetMs);
+    // Pause first, then one seek. `seekTickTime` sets the time AND marks the move as a seek; a bare
+    // `setCurrentTime` beforehand moved the playhead without that mark, so everything that follows
+    // the playhead (the simulated account) saw an unexplained jump and then a seek that went nowhere.
     usePlaybackStore.getState().setPaused(true);
+    usePlaybackStore.getState().seekTickTime(targetMs);
   }, [getUtcTimeFromEt]);
 
   // Synchronously seed initial currentTime on mount if not already populated
