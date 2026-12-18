@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createChart, IChartApi, ISeriesApi, Time, TickMarkType } from 'lightweight-charts';
 import { formatDate } from '../../lib/dateFormat';
 import type { Timeframe } from '../../types';
+import { lastBarIndex } from '../../lib/seriesBars';
 
 interface UseChartInitParams {
   chartContainerRef: React.RefObject<HTMLDivElement | null>;
@@ -83,10 +84,9 @@ export function useChartInit({
 
         const logicalRange = ts.getVisibleLogicalRange();
         if (logicalRange && priceSeriesRef.current) {
-            const bars = priceSeriesRef.current.data();
-            if (bars.length > 0) {
-                const lastBarIndex = bars.length - 1;
-                const newAtEnd = logicalRange.to >= lastBarIndex - 0.5;
+            const lastIndex = lastBarIndex(priceSeriesRef.current);
+            if (lastIndex !== null) {
+                const newAtEnd = logicalRange.to >= lastIndex - 0.5;
                 const scale = chart.priceScale('right');
                 const autoScale = typeof scale.options === 'function' ? scale.options().autoScale : true;
                 notifyViewState(newAtEnd, autoScale !== false);
@@ -98,11 +98,11 @@ export function useChartInit({
       if (!priceSeriesRef.current) return;
       const ts = chart.timeScale();
       const logicalRange = ts.getVisibleLogicalRange();
-      const bars = priceSeriesRef.current.data();
+      // Was series.data(): a copy of every bar, four times a second on every chart.
+      const lastIndex = lastBarIndex(priceSeriesRef.current);
       let isAtEnd = true;
-      if (logicalRange && bars.length > 0) {
-          const lastBarIndex = bars.length - 1;
-          isAtEnd = logicalRange.to >= lastBarIndex - 0.5;
+      if (logicalRange && lastIndex !== null) {
+          isAtEnd = logicalRange.to >= lastIndex - 0.5;
       }
       const scale = chart.priceScale('right');
       const autoScale = typeof scale.options === 'function' ? scale.options().autoScale : true;

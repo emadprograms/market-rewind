@@ -14,6 +14,7 @@ import type {
 import type { Timeframe, ChartTarget, ChartScope } from '../types';
 
 import { getSessionType } from './timezones';
+import { barReader } from './seriesBars';
 export { getSessionType };
 
 interface ShadedBar {
@@ -168,14 +169,17 @@ export class SessionShadingPlugin implements ISeriesPrimitive<Time> {
       return this._cache;
     }
 
-    const data = this._series.data();
+    // This runs on every paint. series.data() copied every bar each time; now only the
+    // visible bars are read.
+    const { bar, range } = barReader<any>(this._series as any);
+    const length = range ? range.last + 1 : 0;
     const fromIndex = Math.max(0, Math.floor(visibleRange.from ?? 0));
-    const toIndex = Math.min(data.length, Math.ceil(visibleRange.to ?? 0));
+    const toIndex = Math.min(length, Math.ceil(visibleRange.to ?? 0));
 
     const bars: ShadedBar[] = [];
 
     for (let i = fromIndex; i < toIndex; i++) {
-      const d = data[i];
+      const d = bar(i);
       if (!d) continue;
       bars.push({
         time: d.time,

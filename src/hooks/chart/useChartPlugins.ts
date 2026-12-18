@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ISeriesApi } from 'lightweight-charts';
 import { SessionShadingPlugin } from '../../lib/SessionShading';
 import { VolumeProfilePlugin } from '../../lib/VolumeProfilePlugin';
@@ -104,12 +104,14 @@ export function useChartPlugins({
   }, [boundaryTime]);
 
   // Update shading plugin config (Tz/ETH/Tf)
-  // This is called from useChartLifecycle based on ticker/timeframe changes
-  const updateShadingConfig = (isET: boolean) => {
+  // This is called from useChartLifecycle based on ticker/timeframe changes.
+  // Memoised: it is an effect dependency there, so a fresh identity per render
+  // would re-run setConfig (and a shading repaint) on every render.
+  const updateShadingConfig = useCallback((isET: boolean) => {
     if (shadingPluginRef.current) {
         shadingPluginRef.current.setConfig(timeframe, isET && showEth);
     }
-  };
+  }, [timeframe, showEth]);
 
   return { 
     shadingPluginRef, 

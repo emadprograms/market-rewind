@@ -36,9 +36,13 @@ export function TradeBadge({
   cursor
 }: TradeBadgeProps) {
   const effectiveRef = badgeRef || tradeBadgeRef;
-  const storeTickPrice = usePlaybackStore((state) => 
-    marker?.epic ? state.latestTickBySymbol?.[marker.epic]?.price : state.currentTick?.price
-  );
+  // Only a position's badge shows a live figure (its P&L). Order, SL and TP badges don't read the
+  // price, so they no longer re-render on every tick.
+  const tracksPrice = marker ? marker.type === 'POSITION' : !!activeTrade;
+  const storeTickPrice = usePlaybackStore((state) => {
+    if (!tracksPrice) return undefined;
+    return marker?.epic ? state.latestTickBySymbol?.[marker.epic]?.price : state.currentTick?.price;
+  });
 
   const effectiveMarker: ChartMarker | null = marker || (activeTrade ? {
     id: 'active_trade',

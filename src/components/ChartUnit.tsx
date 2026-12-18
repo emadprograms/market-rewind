@@ -8,9 +8,12 @@ import { ChartCanvas } from './ChartCanvas';
 import { TradeControls } from './TradeControls';
 import { DrawingStatus } from './DrawingStatus';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
-import type { ChartUnitProps } from '../types';
+import type { ChartUnitProps, TickerDrawings } from '../types';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
 import { parseInput } from '../lib/parsing';
+
+/** Shared fallback: a fresh object per render would look like changed drawings. */
+const NO_DRAWINGS: TickerDrawings = { rays: [], rects: [] };
 
 export default function ChartUnit({ 
   id, 
@@ -110,7 +113,7 @@ export default function ChartUnit({
     setRectAnchor: keyboard.setRectAnchor,
     ghostPoint: keyboard.ghostPoint,
     setGhostPoint: keyboard.setGhostPoint,
-    drawings: allDrawings[data.ticker] || { rays: [], rects: [] },
+    drawings: allDrawings[data.ticker] || NO_DRAWINGS,
     onUpdateDrawings,
     activeTrade: null, // handled inside trade manager and trade plugin directly
     tradeBadgeRef,

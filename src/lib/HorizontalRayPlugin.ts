@@ -11,6 +11,7 @@ import type {
     Coordinate
 } from 'lightweight-charts';
 import type { ChartTarget, ChartScope } from '../types';
+import { barReader } from './seriesBars';
 
 export interface HorizontalRay {
     price: number;
@@ -142,41 +143,50 @@ export class HorizontalRayPlugin implements ISeriesPrimitive<Time> {
     }
 
     _getClosestX(targetTime: Time, timeScale: ITimeScaleApi<Time>): Coordinate | null {
-        const data = this._series!.data();
-        if (!data || data.length === 0) return null;
-        
-        const firstTime = data[0].time;
-        const lastTime = data[data.length - 1].time;
+        // Runs on every paint: read bars one at a time instead of copying the whole series
+        // (series.data() builds a new object for every bar on each call).
+        const { bar, range } = barReader(this._series! as any);
+        if (!range) return null;
+        const firstBar = bar(range.first);
+        const lastBar = bar(range.last);
+        if (!firstBar || !lastBar) return null;
+
+        const firstTime = firstBar.time;
+        const lastTime = lastBar.time;
 
         if (targetTime <= firstTime) return -10000 as Coordinate;
         if (targetTime >= lastTime) return timeScale.timeToCoordinate(lastTime);
 
-        let left = 0;
-        let right = data.length - 1;
+        const timeAt = (i: number): Time => bar(i)!.time;
+        let left = range.first;
+        let right = range.last;
         while (left <= right) {
             const mid = Math.floor((left + right) / 2);
-            if (data[mid].time === targetTime) {
-                return timeScale.timeToCoordinate(data[mid].time);
-            } else if (data[mid].time < targetTime) {
+            const midTime = timeAt(mid);
+            if (midTime === targetTime) {
+                return timeScale.timeToCoordinate(midTime);
+            } else if (midTime < targetTime) {
                 left = mid + 1;
             } else {
                 right = mid - 1;
             }
         }
-        
+
         let closestIdx = right;
-        if (left < data.length && right >= 0) {
-            const timeL = typeof data[left].time === 'number' ? data[left].time : new Date(data[left].time as string).getTime() / 1000;
-            const timeR = typeof data[right].time === 'number' ? data[right].time : new Date(data[right].time as string).getTime() / 1000;
+        if (left <= range.last && right >= range.first) {
+            const leftTime = timeAt(left);
+            const rightTime = timeAt(right);
+            const timeL = typeof leftTime === 'number' ? leftTime : new Date(leftTime as string).getTime() / 1000;
+            const timeR = typeof rightTime === 'number' ? rightTime : new Date(rightTime as string).getTime() / 1000;
             const targetT = typeof targetTime === 'number' ? targetTime : new Date(targetTime as string).getTime() / 1000;
 
             const diffLeft = Math.abs((timeL as number) - (targetT as number));
             const diffRight = Math.abs((timeR as number) - (targetT as number));
             closestIdx = diffLeft < diffRight ? left : right;
-        } else if (left < data.length) {
+        } else if (left <= range.last) {
             closestIdx = left;
         }
-        
-        return timeScale.timeToCoordinate(data[closestIdx].time);
+
+        return timeScale.timeToCoordinate(timeAt(closestIdx));
     }
 }
