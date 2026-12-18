@@ -21,11 +21,9 @@ vi.mock('../../src/hooks/useSession', () => {
     }),
   };
 });
-vi.mock('../../src/hooks/useMarketSimulator', () => ({
-  useMarketSimulator: () => ({ handleResetToOpen: () => {} }),
-}));
+// useMarketSimulator is the session loader (bars + ticks), so it is exercised, not mocked.
 vi.mock('../../src/lib/streamingClient', () => ({
-  streamingClient: { getTicks: vi.fn() },
+  streamingClient: { getTicks: vi.fn(), getCandles: vi.fn(async () => []) },
 }));
 vi.mock('../../src/components/Sidebar', () => ({ Sidebar: () => null }));
 vi.mock('../../src/components/SessionConfig', () => ({ SessionConfig: () => null }));

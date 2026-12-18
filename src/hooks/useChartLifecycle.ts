@@ -773,7 +773,10 @@ export function useChartLifecycle({
         const bucketTime = lastCandleRef.current.time;
         const bucketMinutes = new Map<number, number>();
         const currentCutoffMs = currentPlayback.currentTime || 0;
-        const masterData = currentPlayback.masterData || [];
+        const sessionBars = currentPlayback.masterData || [];
+        const masterData = (sessionBars[0]?.symbol?.toUpperCase() === symUpper || !currentPlayback.barsBySymbol?.[symUpper])
+          ? sessionBars
+          : currentPlayback.barsBySymbol[symUpper];
 
         for (const bar of masterData) {
           if (bar.symbol && bar.symbol.toUpperCase() !== symUpper) continue;
@@ -1017,8 +1020,15 @@ export function useChartLifecycle({
           const evalTimeMs = state.currentTime && state.currentTime > tickTimeMs ? state.currentTime : tickTimeMs;
           const aggKey = `${bucketTime}|${evalTimeMs}|${isSynthetic ? 1 : 0}`;
           if (dailyAgg === null || dailyAggKey !== aggKey) {
+            // The chart's own 1-minute bars: state.masterData holds only the session ticker's, so
+            // a 1D chart on another ticker found no completed minutes and formed today's candle
+            // from the current minute alone.
+            const sessionBars = state.masterData || [];
+            const constituentBars = (sessionBars[0]?.symbol?.toUpperCase() === sym || !state.barsBySymbol?.[sym])
+              ? sessionBars
+              : state.barsBySymbol[sym];
             dailyAgg = aggregateDailyBucket(
-              dailyIndexRef, state.masterData || [], sym, ticker, bucketTime, evalTimeMs, isSynthetic, symbolTicks,
+              dailyIndexRef, constituentBars, sym, ticker, bucketTime, evalTimeMs, isSynthetic, symbolTicks,
             );
             dailyAggKey = aggKey;
           }

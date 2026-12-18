@@ -84,6 +84,9 @@ export function useChartData({
     return usePlaybackStore.getState().ticksBySymbol?.[ticker.toUpperCase()] || EMPTY_TICKS;
   });
   const masterData = usePlaybackStore((state) => state.masterData);
+  // This chart's own 1-minute bars for the session date (any ticker, not only the session's).
+  const symbolBars = usePlaybackStore((state) => state.barsBySymbol[ticker.toUpperCase()]);
+  const isLoadingTicks = usePlaybackStore((state) => state.isLoadingTicks);
   // RESET-STALE-01: the seek counter is part of the snapshot's identity. During playback the
   // canvas is painted directly and React state is deliberately not updated per frame, so a seek
   // back to the time React last saw (Reset to Start right after pressing Play) set identical
@@ -148,11 +151,19 @@ export function useChartData({
   })();
 
   // Dynamic Ticker Playback Synchronization (SYNC-04)
+  // Covers a ticker switched to mid-session. While the session loader is running it owns the
+  // load: fetching here too used to race it, and a late response merged a second copy of the
+  // same tape (doubled volume) after the loader had committed.
   useEffect(() => {
-    if (!isReplayMode || !selectedDate || !ticker) return;
+    if (!isReplayMode || !selectedDate || !ticker || isLoadingTicks) return;
     const sym = ticker.toUpperCase();
     const existingTicks = usePlaybackStore.getState().ticksBySymbol?.[sym];
-    if (existingTicks && existingTicks.length > 0) return;
+    // Same-day 1-minute bars are only needed as 1D constituents, and only for a ticker other
+    // than the session's (masterData already holds the session ticker's).
+    const st0 = usePlaybackStore.getState();
+    const isSessionTicker = st0.masterData?.[0]?.symbol?.toUpperCase() === sym;
+    const hasBars = timeframe !== '1D' || isSessionTicker || Boolean(st0.barsBySymbol?.[sym]);
+    if (existingTicks && existingTicks.length > 0 && hasBars) return;
     if (inFlightTickFetches.has(sym)) return;
 
     inFlightTickFetches.add(sym);
@@ -163,13 +174,30 @@ export function useChartData({
       try {
         const startTime = getUtcTimeFromEt(selectedDate, '09:10');
         const endTime = `${selectedDate} 23:59:59`;
-        const newTicks = await fetchAllTicks(sym, {
-          startTime,
-          endTime,
-          signal: abortCtrl.signal,
-        });
-        if (!cancelled && newTicks && newTicks.length > 0) {
-          usePlaybackStore.getState().addSymbolTicks(sym, newTicks);
+        const needTicks = !(existingTicks && existingTicks.length > 0);
+        const [newTicks, bars] = await Promise.all([
+          needTicks
+            ? fetchAllTicks(sym, { startTime, endTime, signal: abortCtrl.signal }).catch(() => [] as MarketTick[])
+            : Promise.resolve([] as MarketTick[]),
+          hasBars
+            ? Promise.resolve(null)
+            : streamingClient.getCandles(sym, {
+                timeframe: '1min',
+                startTime: `${selectedDate} 00:00:00`,
+                endTime,
+                limit: 1500,
+                signal: abortCtrl.signal,
+              }).catch(() => null),
+        ]);
+        if (cancelled) return;
+        const store = usePlaybackStore.getState();
+        if (bars && !store.barsBySymbol?.[sym]) {
+          store.addSymbolBars(sym, bars);
+        }
+        // Re-check: another loader may have committed this symbol's tape meanwhile.
+        const nowTicks = store.ticksBySymbol?.[sym];
+        if (newTicks && newTicks.length > 0 && !(nowTicks && nowTicks.length > 0)) {
+          store.addSymbolTicks(sym, newTicks);
         }
       } catch {
         // Symbol ticks not available
@@ -183,7 +211,7 @@ export function useChartData({
       abortCtrl.abort();
       inFlightTickFetches.delete(sym);
     };
-  }, [ticker, isReplayMode, selectedDate]);
+  }, [ticker, isReplayMode, selectedDate, isLoadingTicks, timeframe]);
 
   const localMasterDataRef = useRef(localMasterData);
   useEffect(() => {
@@ -224,7 +252,6 @@ export function useChartData({
     const abortCtrl = new AbortController();
 
     async function load() {
-      console.log(`[useChartData ${id}] load() START: ${ticker} (${timeframe}) date=${selectedDate}`);
 
       // LIVE-CONTEXT-01: Treat symbol, date, and timeframe changes as explicit render-context changes
       // Clear data immediately so we don't render old history on a new symbol while pending
@@ -255,11 +282,9 @@ export function useChartData({
       }
 
       if (cancelled || abortCtrl.signal.aborted) {
-        console.log(`[useChartData ${id}] load() CANCELLED before setLocalMasterData: ${ticker} (${timeframe})`);
         return;
       }
 
-      console.log(`[useChartData ${id}] ${ticker} (${timeframe}) loaded ${data?.length || 0} bars: ${data?.[0]?.time} -> ${data?.[data?.length - 1]?.time}`);
       
 
       if (data && data.length === 1 && timeframe !== '1D') {
@@ -275,7 +300,6 @@ export function useChartData({
             signal: abortCtrl.signal,
           });
           if (!cancelled && !abortCtrl.signal.aborted && retryData && retryData.length > 1) {
-            console.log(`[useChartData ${id}] Retry succeeded: received ${retryData.length} bars`);
             data = retryData;
           }
         } catch (retryErr: any) {
@@ -311,7 +335,6 @@ export function useChartData({
     return () => { 
       cancelled = true; 
       abortCtrl.abort();
-      console.log(`[useChartData ${id}] load() CLEANUP: ${ticker} (${timeframe}) date=${selectedDate}`);
     };
   }, [ticker, selectedDate, timeframe, id]);
 
@@ -509,9 +532,11 @@ export function useChartData({
         const rthOpenMs = startOfTodayMs + (9.5 * 3600000);
         const rthCloseMs = startOfTodayMs + (16 * 3600000);
 
-        const candidateBars = (masterData && masterData.length > 0 && (!masterData[0].symbol || masterData[0].symbol.toUpperCase() === ticker.toUpperCase()))
+        const sessionBarsMatch = Boolean(masterData && masterData.length > 0 &&
+          (!masterData[0].symbol || masterData[0].symbol.toUpperCase() === ticker.toUpperCase()));
+        const candidateBars = sessionBarsMatch
           ? masterData
-          : localMasterData;
+          : (symbolBars && symbolBars.length > 0) ? symbolBars : localMasterData;
 
         // FORM-LOOKAHEAD-01: when the real tape is loaded, the forming minute is built from the
         // ticks that have actually printed (the forming-ticks block below), never from the
@@ -797,7 +822,7 @@ export function useChartData({
     // seekEpoch: not read above, but a seek must yield a NEW chartData so the series is rebuilt
     // even when the playhead lands on the same time/tick React last rendered (RESET-STALE-01).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredData, timeframe, isReplayMode, effectiveCutoff, latestTick, symbolTicks, tickTimestampsMs, selectedDate, ticker, masterData, localMasterData, seekEpoch]);
+  }, [filteredData, timeframe, isReplayMode, effectiveCutoff, latestTick, symbolTicks, tickTimestampsMs, selectedDate, ticker, masterData, symbolBars, localMasterData, seekEpoch]);
 
   return {
     ticker,

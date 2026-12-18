@@ -331,6 +331,14 @@ export class StreamingClient {
       offset?: number;
       direction?: 'asc' | 'desc';
       signal?: AbortSignal;
+      /** Per-request timeout (default 10s). */
+      timeoutMs?: number;
+      /**
+       * Throw on timeout / HTTP / network failure instead of returning []. A caller-initiated
+       * abort still resolves to [] (the caller asked for it). Lets the session loader tell
+       * "no ticks that day" apart from "the tape failed to load".
+       */
+      throwOnError?: boolean;
     } = {}
   ): Promise<MarketTick[]> {
     const params = new URLSearchParams({
@@ -343,7 +351,7 @@ export class StreamingClient {
     if (options.endTime) params.append('end_time', options.endTime);
 
     let rawTicks: any[] = [];
-    const timeoutSignal = AbortSignal.timeout(10000);
+    const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? 10000);
     const fetchSignal = options.signal
       ? (typeof AbortSignal.any === 'function' ? AbortSignal.any([options.signal, timeoutSignal]) : options.signal)
       : timeoutSignal;
@@ -355,8 +363,12 @@ export class StreamingClient {
       if (res.ok) {
         const data = await res.json();
         rawTicks = Array.isArray(data) ? data : (data.ticks || []);
+      } else if (options.throwOnError) {
+        throw new Error(`HTTP ${res.status} loading ticks for ${symbol}`);
       }
     } catch (e: any) {
+      if (options.signal?.aborted) return [];
+      if (options.throwOnError) throw e;
       if (e?.name !== 'AbortError') {
         console.warn(`Failed to fetch ticks for ${symbol}:`, e);
       }

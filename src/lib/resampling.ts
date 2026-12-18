@@ -3,7 +3,6 @@ import { TF_SECONDS } from '../types';
 import { isRthBar } from './timezones';
 
 export function resampleData(data: RawBar[], timeframe: Timeframe): RawBar[] {
-  const start = performance.now();
   if (!data || data.length === 0) return [];
   if (timeframe === '1min' && (!data[0]?.time.includes('.') && data[0]?.time.endsWith(':00'))) {
     // If data is already 1-minute aligned and requested timeframe is 1min, pass through
@@ -67,7 +66,5 @@ export function resampleData(data: RawBar[], timeframe: Timeframe): RawBar[] {
   });
 
   if (currentBucket) resampled.push(currentBucket);
-  const end = performance.now();
-  console.log(`[Performance] resampleData took ${(end - start).toFixed(2)}ms`);
   return resampled;
 }

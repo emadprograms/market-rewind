@@ -7,8 +7,8 @@ import {streamingClient} from '../../../src/lib/streamingClient';
 const ctx=vi.hoisted(()=>({date:'2026-09-22'}));
 vi.mock('../../../src/hooks/useDatabase',()=>({useDatabase:()=>({tickers:['TSLA'],isLoading:false,isDbLoaded:true})}));
 vi.mock('../../../src/hooks/useSession',()=>{const convert=(d:string,_t:string)=>d+' 13:20:00';return {useSession:()=>({selectedDate:ctx.date,sessionTicker:'TSLA',entryTime:'09:20',isSessionStarted:true,getUtcTimeFromEt:convert})};});
-vi.mock('../../../src/hooks/useMarketSimulator',()=>({useMarketSimulator:()=>({handleResetToOpen:()=>{}})}));
-vi.mock('../../../src/lib/streamingClient',()=>({streamingClient:{getTicks:vi.fn()}}));
+// useMarketSimulator is the session loader (bars + ticks), so it is exercised, not mocked.
+vi.mock('../../../src/lib/streamingClient',()=>({streamingClient:{getTicks:vi.fn(),getCandles:vi.fn(async()=>[])}}));
 vi.mock('../../../src/components/Sidebar',()=>({Sidebar:()=>null}));
 vi.mock('../../../src/components/SessionConfig',()=>({SessionConfig:()=>null}));
 vi.mock('../../../src/components/ChartWorkspace',()=>({ChartWorkspace:()=>null}));

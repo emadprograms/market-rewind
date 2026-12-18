@@ -35,6 +35,7 @@ export function PlaybackBar({
 
   // Tick Replay Store State
   const isLoadingTicks = usePlaybackStore((state) => state.isLoadingTicks);
+  const tickLoadErrors = usePlaybackStore((state) => state.tickLoadErrors);
   const bufferedTicks = usePlaybackStore((state) => state.bufferedTicks);
   const currentTickIndex = usePlaybackStore((state) => state.currentTickIndex);
   const totalTicks = usePlaybackStore((state) => state.totalTicks);
@@ -409,6 +410,29 @@ export function PlaybackBar({
           whiteSpace: 'nowrap'
         }}>
           Market Closed / No Data
+        </div>
+      )}
+
+      {/* Tick tape failed to load (timeout / backend error): say so instead of silently
+          replaying the symbol from synthesized 1-minute bar prices. */}
+      {tickLoadErrors.length > 0 && !isLoadingTicks && (
+        <div
+          data-testid="tick-load-error"
+          title="The tick tape for these symbols failed to load. They replay from 1-minute bars until the session is re-initialized."
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            fontFamily: 'JetBrains Mono, monospace',
+            fontSize: '11px',
+            padding: '2px 8px',
+            backgroundColor: 'rgba(255, 167, 38, 0.15)',
+            color: '#ffa726',
+            borderRadius: '4px',
+            border: '1px solid rgba(255, 167, 38, 0.3)',
+            whiteSpace: 'nowrap'
+          }}
+        >
+          Ticks failed: {tickLoadErrors.join(', ')}
         </div>
       )}
 

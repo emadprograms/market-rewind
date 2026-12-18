@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { Activity } from 'lucide-react';
 
 // Hooks
@@ -8,10 +8,7 @@ import { useWorkspace } from './hooks/useWorkspace';
 import { usePortfolio } from './hooks/usePortfolio';
 import { useDrawings } from './hooks/useDrawings';
 import { useMarketSimulator } from './hooks/useMarketSimulator';
-import { usePlaybackStore, isoToMs } from './store/usePlaybackStore';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
-import { streamingClient } from './lib/streamingClient';
-import { fetchAllTicks } from './lib/tickPaging';
 
 // Components
 import { Sidebar } from './components/Sidebar';
@@ -128,90 +125,12 @@ export default function App() {
     getUtcTimeFromEt
   );
 
-  const setBufferedTicks = usePlaybackStore((state) => state.setBufferedTicks);
 
   const [isTapeOpen, setIsTapeOpen] = useState(false);
   // The simulated trading desk: ticket, activity, timeline and settings (v6.0, SIM-UI-01..06).
   const [isDeskOpen, setIsDeskOpen] = useState(false);
 
-  const sessionGenRef = useRef(0);
-  // Keep latest selectedDate/entryTime in refs to avoid stale closure when
-  // startSession triggers load before App re-renders with new date (reset flow)
-  const selectedDateRef = useRef(selectedDate);
-  const entryTimeRef = useRef(entryTime);
-  selectedDateRef.current = selectedDate;
-  entryTimeRef.current = entryTime;
-
-  // Buffer live ticks when session begins or date/ticker changes
-  const loadStreamingTicks = useCallback(async () => {
-    if (!sessionTicker) return;
-    // Use refs to get latest date/time even if closure is stale (reset→pick date→Initialize race)
-    const curDate = selectedDateRef.current;
-    const curEntry = entryTimeRef.current;
-    const currentGen = ++sessionGenRef.current;
-    const { setIsLoadingTicks, setBufferedTicks } = usePlaybackStore.getState();
-    setIsLoadingTicks(true);
-    try {
-      const queryStartEt = curEntry && curEntry < '09:10' ? curEntry : '09:10';
-      const startTime = getUtcTimeFromEt(curDate, queryStartEt);
-      const endTime = `${curDate} 23:59:59`;
-      const targetTimeStr = getUtcTimeFromEt(curDate, curEntry || '09:10');
-      const targetMs = new Date(targetTimeStr.replace(' ', 'T') + 'Z').getTime();
-      usePlaybackStore.getState().setPaused(true);
-      usePlaybackStore.getState().seekTickTime(targetMs);
-
-      // Collect all active tickers across workspace (charts, groups, session)
-      const ws = useWorkspaceStore.getState();
-      const activeSymbols = Array.from(new Set([
-        sessionTicker,
-        ...Object.values(ws.tickers || {}),
-        ...Object.values(ws.groupTickers || {}),
-      ].filter(Boolean)));
-
-      const results = await Promise.all(
-        activeSymbols.map(sym =>
-          fetchAllTicks(sym, {
-            startTime,
-            endTime,
-          }).catch(() => [])
-        )
-      );
-
-      // REV-FORM-03: Stale response guard
-      if (currentGen !== sessionGenRef.current) {
-        return;
-      }
-
-      const allTicks = results.flat().sort(
-        (a, b) => isoToMs(a.time) - isoToMs(b.time)
-      );
-
-      if (allTicks && allTicks.length > 0) {
-        setBufferedTicks(allTicks);
-        usePlaybackStore.getState().setPaused(true);
-        usePlaybackStore.getState().seekTickTime(targetMs);
-      } else {
-        // Market closed / No ticks recorded for this date (e.g. holiday or weekend)
-        setBufferedTicks([]);
-        usePlaybackStore.getState().setPaused(true);
-        usePlaybackStore.getState().seekTickTime(targetMs);
-      }
-    } catch (e) {
-      if (currentGen !== sessionGenRef.current) return;
-      console.warn('Could not load streaming ticks into replay buffer:', e);
-      setBufferedTicks([]);
-    } finally {
-      if (currentGen === sessionGenRef.current) {
-        setIsLoadingTicks(false);
-      }
-    }
-  }, [sessionTicker, selectedDate, entryTime, getUtcTimeFromEt]);
-
-  useEffect(() => {
-    if (isSessionStarted) {
-      loadStreamingTicks();
-    }
-  }, [isSessionStarted, sessionTicker, selectedDate, loadStreamingTicks]);
+  // Bars and the tick tape for the session are loaded together by useMarketSimulator above.
 
   // The account follows the chart. Without this the simulated clock never moves.
   useAccountPlaybackSync();

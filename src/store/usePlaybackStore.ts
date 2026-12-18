@@ -11,6 +11,14 @@ interface PlaybackState {
   playbackSpeed: number;
   stepMinutes: number;
   masterData: RawBar[];
+  /**
+   * 1-minute bars per symbol for the session date. `masterData` holds only the session
+   * ticker's bars; a 1D chart on any other ticker needs its own constituents, or its forming
+   * daily candle is built from the current minute's ticks alone.
+   */
+  barsBySymbol: Record<string, RawBar[]>;
+  /** Symbols whose tick tape failed to load (timeout/HTTP error), so the UI can say so. */
+  tickLoadErrors: string[];
 
   // Tick Replay State
   isLoadingTicks: boolean;
@@ -38,6 +46,9 @@ interface PlaybackState {
   setPlaybackSpeed: (speed: number) => void;
   setStepMinutes: (minutes: number) => void;
   setMasterData: (data: RawBar[]) => void;
+  setBarsBySymbol: (bars: Record<string, RawBar[]>) => void;
+  addSymbolBars: (symbol: string, bars: RawBar[]) => void;
+  setTickLoadErrors: (symbols: string[]) => void;
   setBufferedTicks: (ticks: MarketTick[]) => void;
   addTicks: (ticks: MarketTick[]) => void;
   addSymbolTicks: (symbol: string, ticks: MarketTick[]) => void;
@@ -71,6 +82,66 @@ export const ensureTickMs = (t: MarketTick): number => {
   const ms = isoToMs(t.time);
   (t as any)._ms = ms;
   return ms;
+};
+
+/** Stable O(n + m) merge of two tick arrays already sorted by time (ties: `a` first). */
+export const mergeSortedTicks = (a: MarketTick[], b: MarketTick[]): MarketTick[] => {
+  if (a.length === 0) return b.slice();
+  if (b.length === 0) return a.slice();
+  const out: MarketTick[] = new Array(a.length + b.length);
+  let i = 0, j = 0, k = 0;
+  while (i < a.length && j < b.length) {
+    out[k++] = ensureTickMs(b[j]) < ensureTickMs(a[i]) ? b[j++] : a[i++];
+  }
+  while (i < a.length) out[k++] = a[i++];
+  while (j < b.length) out[k++] = b[j++];
+  return out;
+};
+
+/** Sorts a tick array in place by time only if it is not already sorted (O(n) check). */
+const sortTicksIfNeeded = (ticks: MarketTick[]): MarketTick[] => {
+  for (let i = 1; i < ticks.length; i++) {
+    if (ensureTickMs(ticks[i]) < ensureTickMs(ticks[i - 1])) {
+      return ticks.slice().sort((x, y) => ensureTickMs(x) - ensureTickMs(y));
+    }
+  }
+  return ticks;
+};
+
+/** Index of the last tick with time <= targetMs, or -1. Binary search. */
+export const lastTickIndexAtOrBefore = (ticks: MarketTick[], targetMs: number): number => {
+  let lo = 0, hi = ticks.length - 1, ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (ensureTickMs(ticks[mid]) <= targetMs) { ans = mid; lo = mid + 1; } else { hi = mid - 1; }
+  }
+  return ans;
+};
+
+/**
+ * Latest tick per symbol at or before `index`, scanning backwards and stopping once every known
+ * symbol is found. Replaces forward scans from index 0, which were O(index) on every tick-mode
+ * step back or index seek.
+ */
+const latestBySymbolUpTo = (
+  ticks: MarketTick[],
+  index: number,
+  knownSymbols: string[],
+): Record<string, MarketTick> => {
+  const out: Record<string, MarketTick> = {};
+  const needed = knownSymbols.length > 0 ? knownSymbols.length : Infinity;
+  let found = 0;
+  for (let i = index; i >= 0; i--) {
+    const t = ticks[i];
+    if (t && t.symbol) {
+      const sym = t.symbol.toUpperCase();
+      if (!out[sym]) {
+        out[sym] = t;
+        if (++found >= needed) break;
+      }
+    }
+  }
+  return out;
 };
 
 const advanceTimeLogic = (currentMs: number | null, stepMinutes: number, masterData: RawBar[]) => {
@@ -248,7 +319,7 @@ const computeSeekPatch = (
 
   while (low <= high) {
     const mid = (low + high) >> 1;
-    const midMs = isoToMs(bufferedTicks[mid].time);
+    const midMs = ensureTickMs(bufferedTicks[mid]);
     if (midMs <= targetMs) {
       targetIndex = mid;
       low = mid + 1;
@@ -260,22 +331,7 @@ const computeSeekPatch = (
   const targetTick = bufferedTicks[targetIndex] || null;
 
   // Scan backwards from targetIndex to efficiently populate the latest tick for each symbol
-  const updatedLatest: Record<string, MarketTick> = {};
-  const knownSymbols = Object.keys(ticksBySymbol);
-  const neededSymbolsCount = knownSymbols.length > 0 ? knownSymbols.length : Infinity;
-  let foundCount = 0;
-
-  for (let i = targetIndex; i >= 0; i--) {
-    const t = bufferedTicks[i];
-    if (t && t.symbol) {
-      const sym = t.symbol.toUpperCase();
-      if (!updatedLatest[sym]) {
-        updatedLatest[sym] = t;
-        foundCount++;
-        if (foundCount >= neededSymbolsCount) break;
-      }
-    }
-  }
+  const updatedLatest = latestBySymbolUpTo(bufferedTicks, targetIndex, Object.keys(ticksBySymbol));
 
   return {
     ...seekPatch,
@@ -295,6 +351,8 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   playbackSpeed: 1,
   stepMinutes: 3,
   masterData: [],
+  barsBySymbol: {},
+  tickLoadErrors: [],
 
   isLoadingTicks: false,
   bufferedTicks: [],
@@ -312,6 +370,10 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   setPlaybackSpeed: (speed) => set({ playbackSpeed: speed }),
   setStepMinutes: (minutes) => set({ stepMinutes: minutes }),
   setMasterData: (data) => set({ masterData: data }),
+  setBarsBySymbol: (bars) => set({ barsBySymbol: bars }),
+  addSymbolBars: (symbol, bars) =>
+    set((state) => ({ barsBySymbol: { ...state.barsBySymbol, [symbol.toUpperCase()]: bars } })),
+  setTickLoadErrors: (symbols) => set({ tickLoadErrors: symbols }),
 
   setBufferedTicks: (ticks) => {
     const ticksBySymbol: Record<string, MarketTick[]> = {};
@@ -344,19 +406,17 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
   addTicks: (newTicks) => {
     set((state) => {
-      for (let i = 0; i < newTicks.length; i++) {
-        if ((newTicks[i] as any)._ms === undefined) {
-          (newTicks[i] as any)._ms = isoToMs(newTicks[i].time);
-        }
-      }
-      const combined = [...state.bufferedTicks, ...newTicks].sort(
-        (a, b) => ensureTickMs(a) - ensureTickMs(b)
-      );
-      const ticksBySymbol: Record<string, MarketTick[]> = {};
-      for (const t of combined) {
+      // O(n + m) merge of two sorted runs instead of re-sorting the whole buffer per call.
+      const incoming = sortTicksIfNeeded(newTicks);
+      const combined = mergeSortedTicks(state.bufferedTicks, incoming);
+      const bySym: Record<string, MarketTick[]> = {};
+      for (const t of incoming) {
         const sym = (t.symbol || 'SPY').toUpperCase();
-        if (!ticksBySymbol[sym]) ticksBySymbol[sym] = [];
-        ticksBySymbol[sym].push(t);
+        (bySym[sym] || (bySym[sym] = [])).push(t);
+      }
+      const ticksBySymbol = { ...state.ticksBySymbol };
+      for (const sym of Object.keys(bySym)) {
+        ticksBySymbol[sym] = mergeSortedTicks(state.ticksBySymbol[sym] || [], bySym[sym]);
       }
       return {
         bufferedTicks: combined,
@@ -369,55 +429,38 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   addSymbolTicks: (symbol: string, newTicks: MarketTick[]) => {
     set((state) => {
       const sym = symbol.toUpperCase();
-      for (let i = 0; i < newTicks.length; i++) {
-        if ((newTicks[i] as any)._ms === undefined) {
-          (newTicks[i] as any)._ms = isoToMs(newTicks[i].time);
-        }
-      }
-      const existing = state.ticksBySymbol[sym] || [];
-      const mergedSymbol = [...existing, ...newTicks].sort(
-        (a, b) => ensureTickMs(a) - ensureTickMs(b)
-      );
-      
-      const updatedTicksBySymbol = {
-        ...state.ticksBySymbol,
-        [sym]: mergedSymbol,
-      };
-
-      const combined = [...state.bufferedTicks, ...newTicks].sort(
-        (a, b) => ensureTickMs(a) - ensureTickMs(b)
-      );
+      const incoming = sortTicksIfNeeded(newTicks);
+      const mergedSymbol = mergeSortedTicks(state.ticksBySymbol[sym] || [], incoming);
+      const combined = mergeSortedTicks(state.bufferedTicks, incoming);
 
       const updatedLatest = { ...state.latestTickBySymbol };
       if (state.currentTime) {
-        for (let i = mergedSymbol.length - 1; i >= 0; i--) {
-          if (ensureTickMs(mergedSymbol[i]) <= state.currentTime) {
-            updatedLatest[sym] = mergedSymbol[i];
-            break;
-          }
-        }
+        const idx = lastTickIndexAtOrBefore(mergedSymbol, state.currentTime);
+        if (idx >= 0) updatedLatest[sym] = mergedSymbol[idx];
       } else if (mergedSymbol.length > 0) {
         updatedLatest[sym] = mergedSymbol[0];
       }
 
+      // Re-locate the cursor by binary search: the current tick keeps its identity if present
+      // (searched only among ticks sharing its timestamp), else the last tick <= currentTime.
       let updatedIndex = state.currentTickIndex;
       if (state.currentTick && combined.length > 0) {
-        const found = combined.indexOf(state.currentTick);
+        const curMs = ensureTickMs(state.currentTick);
+        let found = -1;
+        for (let i = lastTickIndexAtOrBefore(combined, curMs); i >= 0 && ensureTickMs(combined[i]) === curMs; i--) {
+          if (combined[i] === state.currentTick) { found = i; break; }
+        }
         if (found !== -1) {
           updatedIndex = found;
         } else if (state.currentTime) {
-          for (let i = combined.length - 1; i >= 0; i--) {
-            if (ensureTickMs(combined[i]) <= state.currentTime) {
-              updatedIndex = i;
-              break;
-            }
-          }
+          const idx = lastTickIndexAtOrBefore(combined, state.currentTime);
+          if (idx >= 0) updatedIndex = idx;
         }
       }
 
       return {
         bufferedTicks: combined,
-        ticksBySymbol: updatedTicksBySymbol,
+        ticksBySymbol: { ...state.ticksBySymbol, [sym]: mergedSymbol },
         latestTickBySymbol: updatedLatest,
         totalTicks: combined.length,
         currentTickIndex: updatedIndex,
@@ -633,13 +676,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       if (bufferedTicks.length > 0 && currentTickIndex > 0) {
         const prevIndex = currentTickIndex - 1;
         const prevTick = bufferedTicks[prevIndex];
-        const updatedLatest: Record<string, MarketTick> = {};
-        for (let i = 0; i <= prevIndex; i++) {
-          const t = bufferedTicks[i];
-          if (t && t.symbol) {
-            updatedLatest[t.symbol.toUpperCase()] = t;
-          }
-        }
+        const updatedLatest = latestBySymbolUpTo(bufferedTicks, prevIndex, Object.keys(get().ticksBySymbol));
         set((state) => ({
           seekEpoch: state.seekEpoch + 1,
           currentTickIndex: prevIndex,
@@ -683,13 +720,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     if (bufferedTicks.length === 0) return;
     const clampedIndex = Math.max(0, Math.min(index, bufferedTicks.length - 1));
     const targetTick = bufferedTicks[clampedIndex];
-    const updatedLatest: Record<string, MarketTick> = {};
-    for (let i = 0; i <= clampedIndex; i++) {
-      const t = bufferedTicks[i];
-      if (t && t.symbol) {
-        updatedLatest[t.symbol.toUpperCase()] = t;
-      }
-    }
+    const updatedLatest = latestBySymbolUpTo(bufferedTicks, clampedIndex, Object.keys(get().ticksBySymbol));
     set((state) => ({
       seekEpoch: state.seekEpoch + 1,
       currentTickIndex: clampedIndex,
@@ -715,6 +746,8 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       latestTickBySymbol: {},
       totalTicks: 0,
       isLoadingTicks: false,
+      barsBySymbol: {},
+      tickLoadErrors: [],
     });
   },
 }));

@@ -11,6 +11,9 @@ export const TICK_PAGE_SIZE = 100000;
  * 2026-12-16 reaches the cap at 15:17 ET, so the old single-shot load ended that symbol's
  * replay 43 minutes before the close and the store auto-paused at "end of tape".
  * The backend orders by (timestamp, ingest_id), so offset pages are contiguous and stable.
+ *
+ * Rejects if any page fails (timeout / HTTP / network), so callers can report it instead of
+ * treating a failed load as a day with no trading. A caller abort resolves with what was loaded.
  */
 export async function fetchAllTicks(
   symbol: string,
@@ -34,6 +37,10 @@ export async function fetchAllTicks(
       offset: page * pageSize,
       direction: 'asc',
       signal: options.signal,
+      // A dense 100k-tick page from an external-drive lake can take a while; fail loudly
+      // rather than silently replaying a day with no tape.
+      timeoutMs: 30000,
+      throwOnError: true,
     });
     pages.push(chunk || []);
     if (!chunk || chunk.length < pageSize) break;
