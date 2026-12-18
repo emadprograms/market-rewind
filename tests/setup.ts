@@ -1,6 +1,11 @@
 import '@testing-library/jest-dom'
 import { vi } from 'vitest'
 
+// Live chart-series writes are throttled to ~30/s in the app (WRITE-30FPS-01). Suites that check
+// candle VALUES read the series mock right after a frame, so they run with writes unthrottled;
+// tests/unit/chartWriteThrottle.test.ts restores the real interval and covers the throttle.
+;(globalThis as { __MR_CHART_WRITE_INTERVAL_MS?: number }).__MR_CHART_WRITE_INTERVAL_MS = 0
+
 // Mock ResizeObserver
 class ResizeObserver {
   observe() {}

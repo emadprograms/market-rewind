@@ -11,6 +11,18 @@ import { useChartViewport } from './chart/useChartViewport';
 import { getBucketTime, resolveDailyIndex, type DailyIndex } from '../lib/dailyIndex';
 import { formatDate } from '../lib/dateFormat';
 
+/** Minimum spacing of live chart-series writes during playback: ~30 per second (WRITE-30FPS-01). */
+export const CHART_WRITE_INTERVAL_MS = 30;
+/**
+ * The spacing in effect. `globalThis.__MR_CHART_WRITE_INTERVAL_MS` overrides it: the shared test
+ * setup sets 0 so candle-correctness suites can read the series mock right after a frame, and
+ * tests/unit/chartWriteThrottle.test.ts covers the throttle itself at the real interval.
+ */
+const chartWriteIntervalMs = (): number => {
+  const override = (globalThis as { __MR_CHART_WRITE_INTERVAL_MS?: unknown }).__MR_CHART_WRITE_INTERVAL_MS;
+  return typeof override === 'number' ? override : CHART_WRITE_INTERVAL_MS;
+};
+
 const getTickMs = (t: any): number => {
   if (!t) return 0;
   if (typeof t.time === 'number') {
@@ -512,6 +524,9 @@ export function useChartLifecycle({
   const forceFullRebuildRef = useRef(false);
   // The store's seekEpoch as of the last series write by effect 3 (RESET-STALE-01).
   const renderedSeekEpochRef = useRef<number>(usePlaybackStore.getState().seekEpoch);
+  // Set by subscriber 6: drops its throttled, not-yet-written candle (WRITE-30FPS-01) so it cannot
+  // land on top of a series effect 3 just rebuilt from the snapshot.
+  const discardPendingWritesRef = useRef<() => void>(() => {});
   // Daily bar buckets, rebuilt once per session load instead of rescanned per tick.
   // See src/lib/dailyIndex.ts for the measurements that motivated this.
   const dailyIndexRef = useRef<DailyIndex | null>(null);
@@ -636,6 +651,7 @@ export function useChartLifecycle({
       const seekedSinceLastRender = storeSeekEpoch !== renderedSeekEpochRef.current;
       renderedSeekEpochRef.current = storeSeekEpoch;
       const forceFullRebuild = forceFullRebuildRef.current || seekedSinceLastRender;
+      discardPendingWritesRef.current();
       forceFullRebuildRef.current = false;
 
       let updatedIncrementally = false;
@@ -861,7 +877,64 @@ export function useChartLifecycle({
     // returns below, so a seek made while paused is consumed by the paused rebuild and cannot
     // leak into a later playing frame.
     let seenSeekEpoch = usePlaybackStore.getState().seekEpoch;
+
+    // WRITE-30FPS-01: series writes are the expensive part of a frame. Every update() makes
+    // lightweight-charts rebuild that series' renderer items for EVERY bar on its next paint
+    // (price + volume, on every chart), which dominated a 4-chart playback profile. The candle
+    // values below are still computed every frame; only the writes are limited to one per
+    // CHART_WRITE_INTERVAL_MS (~30 per second -- every other 60Hz frame). A write is never
+    // dropped: a candle for an older bucket is written before a newer one starts (the library
+    // only accepts updates to the last bar or later), and a trailing timer writes the final
+    // state so pausing never leaves a stale candle. A rebuild or rewind discards what is pending.
+    let pendingPrice: any = null;
+    let pendingVolume: any = null;
+    let pendingQuoteTick: any = null;
+    let lastWriteAt = -Infinity;
+    let trailingTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const writePending = () => {
+      if (trailingTimer !== null) {
+        clearTimeout(trailingTimer);
+        trailingTimer = null;
+      }
+      lastWriteAt = performance.now();
+      if (pendingPrice !== null && initPriceSeriesRef.current && initVolumeSeriesRef.current) {
+        initPriceSeriesRef.current.update(pendingPrice);
+        initVolumeSeriesRef.current.update(pendingVolume);
+      }
+      if (pendingQuoteTick !== null) updateBidAskPriceLines(pendingQuoteTick, null);
+      pendingPrice = null;
+      pendingVolume = null;
+      pendingQuoteTick = null;
+    };
+
+    const scheduleWrite = () => {
+      if (pendingPrice === null && pendingQuoteTick === null) return;
+      const wait = chartWriteIntervalMs() - (performance.now() - lastWriteAt);
+      if (wait <= 0) {
+        writePending();
+      } else if (trailingTimer === null) {
+        trailingTimer = setTimeout(writePending, wait);
+      }
+    };
+
+    const discardPending = () => {
+      if (trailingTimer !== null) {
+        clearTimeout(trailingTimer);
+        trailingTimer = null;
+      }
+      pendingPrice = null;
+      pendingVolume = null;
+      pendingQuoteTick = null;
+    };
+    discardPendingWritesRef.current = discardPending;
+
     const unsubscribe = usePlaybackStore.subscribe((state) => {
+      onPlaybackState(state);
+      scheduleWrite();
+    });
+
+    function onPlaybackState(state: ReturnType<typeof usePlaybackStore.getState>) {
       const seekJumped = state.seekEpoch !== seenSeekEpoch;
       seenSeekEpoch = state.seekEpoch;
       // SEEK-REBUILD-01: An explicit playhead move (seek, step, scrub, time jump) is a
@@ -878,6 +951,7 @@ export function useChartLifecycle({
           lastConsumedTimeRef.current = state.currentTime;
           lastConsumedTickRef.current = null;
           syntheticBucketVolumesRef.current = { bucketTime: -1, minutes: new Map() };
+          discardPending(); // a rewound candle must not be written over the rebuilt series
         }
 
         if (state.isPaused) {
@@ -899,8 +973,8 @@ export function useChartLifecycle({
         (state.currentTick?.symbol?.toUpperCase() === sym ? state.currentTick : null);
       if (!latestTick || !latestTick.price || latestTick.price <= 0) return;
 
-      // Update Live Bid & Ask Price Lines on y-axis
-      updateBidAskPriceLines(latestTick, null);
+      // Live Bid & Ask price lines: applyOptions() repaints too, so they ride the same cadence.
+      pendingQuoteTick = latestTick;
 
       // Daily completed bars strictly use RTH ticks
       if (timeframe === '1D') {
@@ -975,6 +1049,7 @@ export function useChartLifecycle({
         if (bucketsSpanned > 1) {
           forceFullRebuildRef.current = true;
           syntheticBucketVolumesRef.current = { bucketTime: -1, minutes: new Map() };
+          discardPending();
           return;
         }
       }
@@ -986,22 +1061,16 @@ export function useChartLifecycle({
       // states that are never visible. Queueing the write and flushing when the bucket changes
       // (or when the batch ends) produces identical final series content with O(buckets)
       // writes instead of O(ticks), which is what keeps a frame inside its 16ms budget.
-      let queuedPrice: any = null;
-      let queuedVolume: any = null;
+      // The queue now persists across frames (WRITE-30FPS-01): the latest candle of the current
+      // bucket waits for the next write slot; an older bucket is written at once when a new one
+      // starts, since the series only accepts updates to its last bar or later.
       const queueUpdate = (bar: any, vol: any) => {
-        if (queuedPrice !== null && queuedPrice.time !== bar.time) {
-          initPriceSeriesRef.current!.update(queuedPrice);
-          initVolumeSeriesRef.current!.update(queuedVolume);
+        if (pendingPrice !== null && pendingPrice.time !== bar.time) {
+          initPriceSeriesRef.current!.update(pendingPrice);
+          initVolumeSeriesRef.current!.update(pendingVolume);
         }
-        queuedPrice = bar;
-        queuedVolume = vol;
-      };
-      const flushQueuedUpdates = () => {
-        if (queuedPrice === null) return;
-        initPriceSeriesRef.current!.update(queuedPrice);
-        initVolumeSeriesRef.current!.update(queuedVolume);
-        queuedPrice = null;
-        queuedVolume = null;
+        pendingPrice = bar;
+        pendingVolume = vol;
       };
 
       // SEEK-COST-01: memo for the daily-bucket aggregate. It depends on the bucket and the
@@ -1206,11 +1275,12 @@ export function useChartLifecycle({
         }
       }
 
-      flushQueuedUpdates();
-    });
+    }
 
     return () => {
       unsubscribe();
+      discardPending();
+      discardPendingWritesRef.current = () => {};
       cleanupBidAskPriceLines();
     };
   }, [ticker, timeframe, showEth, initPriceSeriesRef.current, initVolumeSeriesRef.current]);
