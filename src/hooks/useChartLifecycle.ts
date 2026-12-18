@@ -404,6 +404,12 @@ export function useChartLifecycle({
     lastAskRef.current = null;
   };
 
+  // PREMARKET-QUOTE-01: true once the playhead is placed and the store holds this symbol's
+  // 1-minute bars. From then on the Bid/Ask lines use only the store's quote for the symbol,
+  // never this chart's own candles, so every timeframe shows the same price.
+  const usesStoreQuoteOnly = (state: { currentTime: number | null; barsBySymbol?: Record<string, unknown> }) =>
+    state.currentTime !== null && state.currentTime !== undefined && !!state.barsBySymbol?.[ticker.toUpperCase()];
+
   const updateBidAskPriceLines = (tick: any | null, fallbackPrice: number | null) => {
     if (!initPriceSeriesRef.current || typeof initPriceSeriesRef.current.createPriceLine !== 'function') return;
 
@@ -777,7 +783,14 @@ export function useChartLifecycle({
       lastConsumedTickRef.current = currentPlayback.latestTickBySymbol?.[symUpper] ||
         (currentPlayback.currentTick?.symbol?.toUpperCase() === symUpper ? currentPlayback.currentTick : null);
 
-      const fallbackClose = lastCandleRef.current?.close ?? (chartData.length > 0 ? chartData[chartData.length - 1].close : null);
+      // PREMARKET-QUOTE-01: once the store has this symbol's 1-minute bars, the Bid/Ask lines
+      // come only from its quote in the playback store (built from those bars before the first
+      // tick), which is the same for every timeframe. This chart's own last candle is not a
+      // quote: on an RTH-only 1D chart before 09:30 it is yesterday's close, while a 5m chart's
+      // is the premarket price. With bars but no bar yet at the playhead, the lines stay hidden.
+      const fallbackClose = usesStoreQuoteOnly(currentPlayback)
+        ? null
+        : (lastCandleRef.current?.close ?? (chartData.length > 0 ? chartData[chartData.length - 1].close : null));
       updateBidAskPriceLines(lastConsumedTickRef.current, fallbackClose);
 
       lastTickerRef.current = ticker;
@@ -1297,7 +1310,9 @@ export function useChartLifecycle({
         (state.currentTick?.symbol?.toUpperCase() === sym ? state.currentTick : null);
       let lastPrice = (latestTick && latestTick.price && latestTick.price > 0) ? latestTick.price : null;
 
-      if (lastPrice === null && localMasterData.length > 0) {
+      // PREMARKET-QUOTE-01: with the playhead placed, never fall back to this chart's own candles
+      // (they differ by timeframe); see the snapshot path above.
+      if (lastPrice === null && localMasterData.length > 0 && !usesStoreQuoteOnly(state)) {
         for (let i = localMasterData.length - 1; i >= 0; i--) {
           const barMs = new Date(localMasterData[i].time.replace(' ', 'T') + (localMasterData[i].time.includes('Z') ? '' : 'Z')).getTime();
           if (!state.currentTime || barMs <= state.currentTime) {

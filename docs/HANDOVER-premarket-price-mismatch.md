@@ -1,7 +1,18 @@
 # Handover: 1D and 5m charts show different prices at session start until the next step
 
-Status: **not fixed**. Reproduced on `main` at `f116e1e` (GitHub `origin/main`), 2026-12-18, against the real tick lake.
-Investigation only: no code was changed.
+Status: **fixed** on `main` (2026-12-18, PREMARKET-QUOTE-01). Reproduced earlier on `f116e1e` against the real tick lake.
+
+What changed:
+- `withBarQuotes` in `src/store/usePlaybackStore.ts` gives every symbol in `barsBySymbol` a quote at the
+  playhead from its own 1-minute bars until its first real tick prints (seek, step, per-frame advance,
+  tick-by-tick steps, and when bars arrive after the seek). A real tick always wins; the session label
+  comes from the bar or `sessionLabelFor`.
+- `useChartLifecycle` no longer falls back to the chart's own last candle for the Bid/Ask lines once the
+  playhead is placed and the store holds that symbol's bars. With no bar yet at the playhead (for
+  example a date with no premarket bars, before 09:30) the lines stay hidden until a quote exists.
+- Tests: `tests/unit/premarketQuote.test.ts` (store) and `tests/unit/premarketQuoteCharts.test.tsx`
+  (a 5m and a 1D chart on NVDA draw the same Bid/Ask at load; on the old code 1D drew 122.91 vs 129.82).
+- Not run here: the real-lake browser check below (no tick lake or browser in that environment).
 
 ## The symptom (as reported)
 

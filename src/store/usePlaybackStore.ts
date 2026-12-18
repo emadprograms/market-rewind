@@ -248,6 +248,46 @@ const sessionEndMs = (bufferedTicks: MarketTick[], masterData: { time: string }[
   return lastTickMs !== null && lastBarMs !== null ? Math.max(lastTickMs, lastBarMs) : (lastTickMs ?? lastBarMs);
 };
 
+/**
+ * PREMARKET-QUOTE-01: a quote at the playhead for every symbol that has 1-minute bars, even
+ * before its first real tick prints. Without it only the session ticker (masterData) had a
+ * quote before the first tick, and each chart on another ticker fell back to its OWN last
+ * candle for the Bid/Ask lines: an RTH-only 1D chart showed yesterday's close while the 5m
+ * chart showed the premarket price, until the first tick arrived.
+ *
+ * Only a missing or synthesized entry is (re)built; a real tick always wins. Returns the
+ * same object when nothing changed, so identity-keyed subscribers skip the frame.
+ */
+export const withBarQuotes = (
+  latest: Record<string, MarketTick>,
+  barsBySymbol: Record<string, RawBar[]> | undefined,
+  targetMs: number | null | undefined
+): Record<string, MarketTick> => {
+  if (!barsBySymbol || targetMs === null || targetMs === undefined) return latest;
+  let out: Record<string, MarketTick> | null = null;
+  for (const sym of Object.keys(barsBySymbol)) {
+    const existing = latest[sym];
+    if (existing && !existing.isSynthesized) continue;
+    const bars = barsBySymbol[sym];
+    const bar = findBarAtOrBefore(bars, targetMs);
+    if (!bar || isoToMs(bar.time) > targetMs) continue; // no bar yet at the playhead
+    const price = Number(getBarSynthesizedPrice(bar, targetMs).toFixed(4));
+    if (!(price > 0)) continue;
+    if (existing && existing.price === price) continue;
+    out = out || { ...latest };
+    out[sym] = {
+      time: msToIso(targetMs),
+      price,
+      volume: bar.volume || 1,
+      symbol: sym,
+      session: (bar.session as any) || sessionLabelFor(targetMs, sym),
+      source: 'STREAMING',
+      isSynthesized: true,
+    } as MarketTick;
+  }
+  return out || latest;
+};
+
 const computeSeekPatch = (
   state: PlaybackState,
   targetMs: number,
@@ -283,7 +323,7 @@ const computeSeekPatch = (
       currentTime: targetMs,
       currentTickIndex: -1,
       currentTick: synthTick,
-      latestTickBySymbol: updatedLatest,
+      latestTickBySymbol: withBarQuotes(updatedLatest, state.barsBySymbol, targetMs),
       isPaused: reachedEnd ? true : isPaused,
     };
   }
@@ -313,7 +353,7 @@ const computeSeekPatch = (
       ...seekPatch,
       currentTickIndex: -1,
       currentTick: synthTick,
-      latestTickBySymbol: updatedLatest,
+      latestTickBySymbol: withBarQuotes(updatedLatest, state.barsBySymbol, targetMs),
       currentTime: targetMs,
       isPaused,
     };
@@ -345,7 +385,7 @@ const computeSeekPatch = (
     ...seekPatch,
     currentTickIndex: targetIndex,
     currentTick: targetTick,
-    latestTickBySymbol: updatedLatest,
+    latestTickBySymbol: withBarQuotes(updatedLatest, state.barsBySymbol, targetMs),
     currentTime: targetMs,
     isPaused: reachedEnd ? true : isPaused,
   };
@@ -378,9 +418,20 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   setPlaybackSpeed: (speed) => set({ playbackSpeed: speed }),
   setStepMinutes: (minutes) => set({ stepMinutes: minutes }),
   setMasterData: (data) => set({ masterData: data }),
-  setBarsBySymbol: (bars) => set({ barsBySymbol: bars }),
+  // Bars can arrive after the playhead was placed, so quote any symbol they cover right away.
+  setBarsBySymbol: (bars) =>
+    set((state) => ({
+      barsBySymbol: bars,
+      latestTickBySymbol: withBarQuotes(state.latestTickBySymbol, bars, state.currentTime),
+    })),
   addSymbolBars: (symbol, bars) =>
-    set((state) => ({ barsBySymbol: { ...state.barsBySymbol, [symbol.toUpperCase()]: bars } })),
+    set((state) => {
+      const barsBySymbol = { ...state.barsBySymbol, [symbol.toUpperCase()]: bars };
+      return {
+        barsBySymbol,
+        latestTickBySymbol: withBarQuotes(state.latestTickBySymbol, barsBySymbol, state.currentTime),
+      };
+    }),
   setTickLoadErrors: (symbols) => set({ tickLoadErrors: symbols }),
 
   setBufferedTicks: (ticks) => {
@@ -491,11 +542,12 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
           }
         }
         const nextTick = bufferedTicks[nextIndex];
+        const nextMs = isoToMs(nextTick.time);
         set({
           currentTickIndex: nextIndex,
           currentTick: nextTick,
-          latestTickBySymbol: updatedLatest,
-          currentTime: isoToMs(nextTick.time),
+          latestTickBySymbol: withBarQuotes(updatedLatest, get().barsBySymbol, nextMs),
+          currentTime: nextMs,
         });
       } else {
         set({ isPaused: true });
@@ -511,7 +563,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   },
 
   advanceSimulationTime: (targetTimeMs: number) => {
-    const { bufferedTicks, currentTickIndex, currentTick, latestTickBySymbol, masterData, ticksBySymbol } = get();
+    const { bufferedTicks, currentTickIndex, currentTick, latestTickBySymbol, masterData, ticksBySymbol, barsBySymbol } = get();
 
     if (bufferedTicks.length === 0) {
       if (masterData.length > 0) {
@@ -530,7 +582,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
             source: 'STREAMING',
             isSynthesized: true,
           } as any;
-          const updatedLatest = { ...latestTickBySymbol, [sym]: synthTick };
+          const updatedLatest = withBarQuotes({ ...latestTickBySymbol, [sym]: synthTick }, barsBySymbol, targetTimeMs);
           set({
             currentTime: targetTimeMs,
             currentTickIndex: -1,
@@ -561,7 +613,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
             source: 'STREAMING',
             isSynthesized: true,
           } as any;
-          const updatedLatest = { ...latestTickBySymbol, [sym]: synthTick };
+          const updatedLatest = withBarQuotes({ ...latestTickBySymbol, [sym]: synthTick }, barsBySymbol, targetTimeMs);
           set({
             currentTime: targetTimeMs,
             currentTickIndex: -1,
@@ -613,6 +665,8 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       }
     }
 
+    latestOut = withBarQuotes(latestOut, barsBySymbol, targetTimeMs);
+
     const lastTickMs = ensureTickMs(bufferedTicks[bufferedTicks.length - 1]);
     const reachedEnd = nextIdx >= bufferedTicks.length - 1 && targetTimeMs >= lastTickMs;
 
@@ -645,7 +699,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
             seekEpoch: state.seekEpoch + 1,
             currentTickIndex: nextIndex,
             currentTick: nextTick,
-            latestTickBySymbol: updatedLatest,
+            latestTickBySymbol: withBarQuotes(updatedLatest, state.barsBySymbol, nextTickMs),
             currentTime: nextTickMs,
             isPaused,
           }));
@@ -688,7 +742,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
           seekEpoch: state.seekEpoch + 1,
           currentTickIndex: prevIndex,
           currentTick: prevTick,
-          latestTickBySymbol: updatedLatest,
+          latestTickBySymbol: withBarQuotes(updatedLatest, state.barsBySymbol, isoToMs(prevTick.time)),
           currentTime: isoToMs(prevTick.time),
           isPaused,
         }));
@@ -732,7 +786,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       seekEpoch: state.seekEpoch + 1,
       currentTickIndex: clampedIndex,
       currentTick: targetTick,
-      latestTickBySymbol: updatedLatest,
+      latestTickBySymbol: withBarQuotes(updatedLatest, state.barsBySymbol, isoToMs(targetTick.time)),
       currentTime: isoToMs(targetTick.time),
       isPaused,
     }));
