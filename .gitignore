@@ -1,6 +1,5 @@
 # Dependencies
 node_modules/
-package-lock.json
 dist/
 dist-ssr/
 *.local
@@ -48,3 +47,6 @@ logs/
 
 # GSD Core (local agent framework install)
 .agents/
+
+# Scratch and test output
+scratch/

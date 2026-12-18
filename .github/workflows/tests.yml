@@ -32,9 +32,9 @@ jobs:
         with:
           node-version: '22'
 
-      # package-lock.json is git-ignored, so versions resolve within the package.json ranges.
+      # package-lock.json is committed, so CI installs exactly the versions it lists.
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Type check (src)
         run: npx tsc --noEmit
