@@ -144,6 +144,25 @@ export function sessionLabelFor(timestampMs: number, ticker?: string): 'REG' | '
 }
 
 /**
+ * Session label for a bar covering [startMs, startMs + spanMs), from the wall clock (O3).
+ *
+ * A bar inside one session gets that session's label. A bar that spans sessions (a 1H bar from
+ * 09:00 ET holds 30 minutes of pre-market and 30 of regular hours) gets every session it covers,
+ * in order, joined the way the backend writes composite labels ("PRE, REG"). Sessions change only
+ * on whole minutes, so checking each minute's start is exact.
+ */
+export function sessionLabelForSpan(startMs: number, spanMs: number, ticker?: string): string {
+  const labels: string[] = [];
+  const step = 60_000;
+  for (let t = startMs; t < startMs + spanMs; t += step) {
+    const label = sessionLabelFor(t, ticker);
+    if (label === 'OTHER') continue;
+    if (labels[labels.length - 1] !== label && !labels.includes(label)) labels.push(label);
+  }
+  return labels.length > 0 ? labels.join(', ') : 'OTHER';
+}
+
+/**
  * Determines if a bar belongs to Regular Trading Hours (RTH).
  * Checks the session field first ('REG' or 'RTH'), then falls back to timestamp-based session calculation.
  */

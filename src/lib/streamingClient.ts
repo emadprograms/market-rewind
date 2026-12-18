@@ -5,7 +5,7 @@
  */
 import type { MarketTick, RawBar, Timeframe } from '../types';
 import { TF_SECONDS } from '../types';
-import { sessionLabelFor } from './timezones';
+import { sessionLabelFor, sessionLabelForSpan } from './timezones';
 
 declare const process: any;
 
@@ -422,7 +422,7 @@ export class StreamingClient {
         bid: t.bid !== undefined && t.bid !== null ? Number(t.bid) : undefined,
         ask: t.ask !== undefined && t.ask !== null ? Number(t.ask) : undefined,
         symbol: t.symbol || symbol.toUpperCase(),
-        session: t.session || 'REG',
+        session: truthfulTickSession(String(t.timestamp || t.time || ''), t.symbol || symbol),
         source: t.source || 'CAPITAL',
       })).filter((t: any) => Boolean(t.time) && !isNaN(t.price))
         .sort((a: any, b: any) => a.time.localeCompare(b.time));
@@ -580,9 +580,17 @@ export class StreamingClient {
       const isDailyCandle = tf === '1D' || apiTf === '1d';
       // Intraday candle labels are derived from tick labels, which the harvester stamps 'REG'
       // around the clock. Bars up to 30 minutes align to the 09:30 open, so their start time
-      // alone decides the session; longer bars (a 1H bar from 09:00) are mixed and keep theirs.
-      if (!isDailyCandle && timeStr && (TF_SECONDS[tf] || 60) <= 1800) {
-        session = truthfulTickSession(timeStr, sym);
+      // alone decides the session. Longer bars (1H) are labeled from every minute they cover:
+      // a 05:00 bar becomes PRE and a 17:00 bar POST, and a 09:00 bar that holds both pre-market
+      // and the open becomes "PRE, REG" (O3).
+      if (!isDailyCandle && timeStr) {
+        const spanSec = TF_SECONDS[tf] || 60;
+        if (spanSec <= 1800) {
+          session = truthfulTickSession(timeStr, sym);
+        } else {
+          const startMs = new Date(timeStr.replace(' ', 'T') + 'Z').getTime();
+          if (!isNaN(startMs)) session = sessionLabelForSpan(startMs, spanSec * 1000, sym);
+        }
       }
       if (isDailyCandle && session === 'PRE' && (Number(row.volume || 0) > 0 || Number(row.tick_count || 0) > 1)) {
         session = 'PRE, REG';
