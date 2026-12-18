@@ -78,3 +78,26 @@ describe('account follows the playhead', () => {
     });
   });
 });
+
+describe('account view cost (O5)', () => {
+  it('reuses the event and fill copies until something new happens', () => {
+    const session = new ReplaySession({ sessionId: 'v', instruments: [BTCUSD_RULES], profile: trainingProfile(), startMs: 0 });
+    session.replaceTape(SYMBOL, quotesFromTicks(ticks(30, 1_000), SYMBOL, BTCUSD_RULES));
+    session.advanceTo(START + 2_000);
+    session.submitOrder({ symbol: SYMBOL, side: 'BUY', type: 'MARKET', size: 1 });
+    session.advanceTo(START + 10_000);
+
+    const a = session.state();
+    const b = session.state();
+    expect(b.events).toBe(a.events);
+    expect(b.fills).toBe(a.fills);
+    expect(a.fills.length).toBe(1);
+
+    session.submitOrder({ symbol: SYMBOL, side: 'SELL', type: 'MARKET', size: 1 });
+    session.advanceTo(START + 20_000);
+    const c = session.state();
+    expect(c.events).not.toBe(a.events);
+    expect(c.events.length).toBeGreaterThan(a.events.length);
+    expect(a.fills.length).toBe(1); // an earlier view never changes under its reader
+  });
+});

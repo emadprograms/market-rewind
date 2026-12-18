@@ -90,6 +90,12 @@ export class OrderSimulatorEngine {
   private positionsById = new Map<PositionId, Position>();
   private fills: Fill[] = [];
   private events: EngineEvent[] = [];
+  /**
+   * Published copies of `fills` and `events` (O5). Both logs only ever grow, so a copy is reused
+   * until its length changes. A view on a quote-only frame then costs nothing per past event.
+   */
+  private fillsView: readonly Fill[] = [];
+  private eventsView: readonly EngineEvent[] = [];
   private lastQuoteBySymbol = new Map<string, Quote>();
   private iterationCount = 0;
 
@@ -1288,14 +1294,24 @@ export class OrderSimulatorEngine {
       lastQuoteBySymbol: quotes,
       orders: Array.from(this.ordersById.values()),
       positions,
-      fills: [...this.fills],
+      fills: this.publishedFills(),
       realizedPnl: roundToDecimals(
         positions.reduce((sum, p) => sum + p.realizedPnl, 0),
         6,
       ),
       unrealizedPnl: roundToDecimals(unrealized, 6),
-      events: [...this.events],
+      events: this.publishedEvents(),
     };
+  }
+
+  private publishedFills(): Fill[] {
+    if (this.fillsView.length !== this.fills.length) this.fillsView = Object.freeze([...this.fills]);
+    return this.fillsView as Fill[];
+  }
+
+  private publishedEvents(): EngineEvent[] {
+    if (this.eventsView.length !== this.events.length) this.eventsView = Object.freeze([...this.events]);
+    return this.eventsView as EngineEvent[];
   }
 
   /** Events in scheduling order, for inspection and the accounting identity test. */
