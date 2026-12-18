@@ -33,6 +33,8 @@ describe('Time and Sales Tick Density & Timing Regression Tests', () => {
     }
 
     const ticks = await streamingClient.getTicks('TSLA', {
+      // A live-network test: an unreachable backend should skip, not fail.
+      throwOnError: false,
       startTime: '2026-09-08 13:30:00',
       endTime: '2026-09-08 13:30:02',
       limit: 100000,
@@ -74,6 +76,8 @@ describe('Time and Sales Tick Density & Timing Regression Tests', () => {
     }
 
     const ticks = await streamingClient.getTicks('TSLA', {
+      // A live-network test: an unreachable backend should skip, not fail.
+      throwOnError: false,
       startTime: '2026-09-08 13:30:00',
       endTime: '2026-09-08 13:30:05',
       limit: 100000,

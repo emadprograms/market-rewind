@@ -22,6 +22,8 @@ describe('TEST-04: Genuine Tick Replay & Anti-Capping', () => {
     }
 
     const ticks = await streamingClient.getTicks('AAPL', {
+      // A live-network test: an unreachable backend should skip, not fail.
+      throwOnError: false,
       startTime: '2026-09-04 13:20:00',
       endTime: '2026-09-04 20:00:00',
       limit: 10000,

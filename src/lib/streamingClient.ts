@@ -334,9 +334,10 @@ export class StreamingClient {
       /** Per-request timeout (default 10s). */
       timeoutMs?: number;
       /**
-       * Throw on timeout / HTTP / network failure instead of returning []. A caller-initiated
-       * abort still resolves to [] (the caller asked for it). Lets the session loader tell
-       * "no ticks that day" apart from "the tape failed to load".
+       * Throw on timeout / HTTP / network failure (the default). A caller-initiated abort still
+       * resolves to [] (the caller asked for it). Every caller can then tell "no ticks that day"
+       * apart from "the tape failed to load" (O8). Pass `false` only where a failure should read as
+       * an empty tape on purpose.
        */
       throwOnError?: boolean;
     } = {}
@@ -350,6 +351,7 @@ export class StreamingClient {
     if (options.startTime) params.append('start_time', options.startTime);
     if (options.endTime) params.append('end_time', options.endTime);
 
+    const throwOnError = options.throwOnError ?? true;
     let rawTicks: any[] = [];
     const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? 10000);
     const fetchSignal = options.signal
@@ -363,12 +365,12 @@ export class StreamingClient {
       if (res.ok) {
         const data = await res.json();
         rawTicks = Array.isArray(data) ? data : (data.ticks || []);
-      } else if (options.throwOnError) {
+      } else if (throwOnError) {
         throw new Error(`HTTP ${res.status} loading ticks for ${symbol}`);
       }
     } catch (e: any) {
       if (options.signal?.aborted) return [];
-      if (options.throwOnError) throw e;
+      if (throwOnError) throw e;
       if (e?.name !== 'AbortError') {
         console.warn(`Failed to fetch ticks for ${symbol}:`, e);
       }

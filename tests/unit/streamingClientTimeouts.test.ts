@@ -76,4 +76,19 @@ describe('TDD: streamingClient Timeout & Abort Handling', () => {
     const result = await promise;
     expect(result).toEqual([]);
   });
+  // ISSUES-2026-12-18 O8: a failed tick read must not look like an empty day.
+  it('getTicks reports an HTTP failure by default instead of returning []', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValue(new Response('busy', { status: 503 }));
+    await expect(client.getTicks('TSLA', { direction: 'desc' })).rejects.toThrow(/503/);
+  });
+
+  it('getTicks reports a network failure by default', async () => {
+    vi.spyOn(global, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(client.getTicks('TSLA')).rejects.toThrow(/Failed to fetch/);
+  });
+
+  it('getTicks still returns [] when the caller asks for that', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValue(new Response('busy', { status: 503 }));
+    await expect(client.getTicks('TSLA', { throwOnError: false })).resolves.toEqual([]);
+  });
 });
