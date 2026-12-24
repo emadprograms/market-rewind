@@ -35,12 +35,12 @@ describe('ChartHeader', () => {
     render(<ChartHeader {...defaultProps} />);
     expect(screen.getByText('AAPL')).toBeInTheDocument();
     expect(screen.getAllByText('5m').length).toBeGreaterThan(0);
-    expect(screen.getByText('Group')).toBeInTheDocument();
+    expect(screen.getByTitle('Group')).toBeInTheDocument();
   });
 
   it('opens group dropdown and selects a color', () => {
     render(<ChartHeader {...defaultProps} />);
-    const groupBtn = screen.getByText('Group');
+    const groupBtn = screen.getByTitle('Group');
     fireEvent.click(groupBtn);
 
     expect(screen.getByText('Red')).toBeInTheDocument();

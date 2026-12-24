@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Maximize2, Minimize2, Search, ChevronDown, Clock, Minus, Square, Trash2, Settings } from 'lucide-react';
+import { Maximize2, Minimize2, ChevronDown, Minus, Square, Trash2, Settings } from 'lucide-react';
 import { EMA_LINES, VWAP_COLOR } from '../lib/IndicatorPlugin';
+import { SpreadReadout } from './SpreadReadout';
 import { BORDER_COLORS, DrawType, GroupColor, Timeframe } from '../types';
 
 interface ChartHeaderProps {
@@ -80,10 +81,10 @@ export function ChartHeader({
             onClick={() => {
               setIsTickerOpen(!isTickerOpen);
             }}
+            title="Symbol"
           >
-            <Search size={14} className="text-secondary" />
             <span style={{ fontWeight: '700' }}>{ticker}</span>
-            <ChevronDown size={14} className="text-secondary" />
+            <ChevronDown size={12} className="text-secondary" />
           </div>
 
           {isTickerOpen && (
@@ -125,10 +126,10 @@ export function ChartHeader({
             onClick={() => {
               setIsTfOpen(!isTfOpen);
             }}
+            title="Timeframe"
           >
-            <Clock size={14} className="text-secondary" />
             <span>{timeframe.replace('min', 'm')}</span>
-            <ChevronDown size={14} className="text-secondary" />
+            <ChevronDown size={12} className="text-secondary" />
           </div>
 
           {isTfOpen && (
@@ -170,21 +171,12 @@ export function ChartHeader({
         </div>
 
         {/* Quick Timeframe Pills */}
-        <div style={{ display: 'flex', gap: '2px', alignItems: 'center' }}>
+        <div className="tf-pills">
           {(['1s', '5s', '1min', '5min'] as Timeframe[]).map((tf) => (
             <button
               key={tf}
               onClick={() => setTimeframe(tf)}
-              style={{
-                background: tf === timeframe ? '#2962ff' : 'transparent',
-                color: tf === timeframe ? '#ffffff' : '#787b86',
-                border: 'none',
-                borderRadius: '3px',
-                padding: '2px 5px',
-                fontSize: '10px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
+              className={`tf-pill ${tf === timeframe ? 'active' : ''}`}
               title={`Switch to ${tf}`}
             >
               {tf.replace('min', 'm')}
@@ -201,8 +193,7 @@ export function ChartHeader({
             }}
             title="Settings & Tools"
           >
-            <Settings size={16} className={isSettingsOpen || isDrawingMode ? 'text-primary' : 'text-secondary'} />
-            <ChevronDown size={12} className="text-secondary" style={{ marginLeft: '-2px' }} />
+            <Settings size={14} className={isSettingsOpen || isDrawingMode ? 'text-primary' : 'text-secondary'} />
           </div>
 
           {isSettingsOpen && (
@@ -327,13 +318,17 @@ export function ChartHeader({
             </div>
           )}
         </div>
+
+        <SpreadReadout ticker={ticker} />
       </div>
 
       {/* ZONE C: WINDOW & ACTION CONTROLS */}
-      <div className="chart-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <div className="chart-actions">
         {/* REFACTORED GROUP PICKER (DROPDOWN) - MOVED TO RIGHT */}
         <div className="custom-dropdown-container" ref={groupRef}>
           <div
+            title={groupColor === 'none' ? 'Group' : `Group: ${groupColor}`}
+            data-testid="group-picker"
             className={`custom-select ${isGroupOpen ? 'active' : ''} ${groupColor !== 'none' ? 'group-active' : ''}`}
             onClick={() => {
               setIsGroupOpen(!isGroupOpen);
@@ -349,12 +344,12 @@ export function ChartHeader({
               style={{
                 width: '8px',
                 height: '8px',
+                flexShrink: 0,
                 borderRadius: '50%',
                 backgroundColor: groupColor !== 'none' ? BORDER_COLORS[groupColor] : '#555'
               }}
             />
-            <span style={{ fontWeight: '600' }}>Group</span>
-            <ChevronDown size={14} className="text-secondary" />
+            <ChevronDown size={12} className="text-secondary" />
           </div>
 
           {isGroupOpen && (
@@ -388,7 +383,7 @@ export function ChartHeader({
         </div>
 
         <button className="btn-icon" onClick={onToggleMaximize} title={isMaximized ? "Minimize" : "Maximize"}>
-          {isMaximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          {isMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
         </button>
       </div>
     </div>

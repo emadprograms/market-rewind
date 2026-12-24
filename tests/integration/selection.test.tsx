@@ -107,7 +107,7 @@ describe('Selection Integration Tests', () => {
     render(<ChartUnit {...mockProps} id={3} />);
     
     // Find the "Group" dropdown or any control in the header
-    const groupDropdown = screen.getByText('Group');
+    const groupDropdown = screen.getByTitle(/^Group/);
     
     fireEvent.click(groupDropdown);
     

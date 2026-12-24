@@ -31,7 +31,8 @@ Milestone **v5.0** reads Data Harvester's **partitioned Parquet tick lake** in c
 - **VWAP and EMA 9 / 20:** switch them on in a chart's own settings menu, for that chart only. VWAP starts at 09:30 and is not drawn on 1D. The tick data has no share volume (each price update counts as 1), so it differs from an exchange VWAP.
 - **Journal:** finished practice trades are kept per date with RR, in the trading desk's Journal tab: win rate, average win, loss and RR for the day or all days, a note per trade, and CSV export.
 - **Tape:** ALL shows every loaded symbol together; the download button saves the tape up to the playhead as CSV.
-- **◀ DAY / DAY ▶:** previous or next trading day (weekends and NYSE holidays skipped). A new day starts a fresh practice account.
+- **Spread:** each chart's bar shows its symbol's spread (ask minus bid) at the replay time; a dash means there is no quote, as when a symbol replays from 1-minute bars.
+- **◀ ▶ beside the date:** previous or next trading day (weekends and NYSE holidays skipped). A new day starts a fresh practice account.
 - **Order ticket:** risk per trade plus a stop gives the share count; risk and RR show before you send. **Stop at** fills in a stop a number of ATRs away (5-minute ATR 14, 1.5x by default) plus the spread.
 - **Hotkeys (selected chart):** Alt+Q buy, Alt+W buy half, Alt+A sell, Alt+S sell half, Alt+B stop to breakeven (also BE on the position badge), Alt+Shift+F close all, Alt+Shift+X close all and cancel resting orders.
 - **Backend watchdog (Mac):** restarts the backend if it stops answering for 3 minutes. Run `./tools/mac/install-startup.sh` once to add it.

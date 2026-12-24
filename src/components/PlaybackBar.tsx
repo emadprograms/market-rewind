@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
-import { Play, Pause, SkipForward, SkipBack, RotateCcw, ListFilter, ArrowRight } from 'lucide-react';
+import { Play, Pause, SkipForward, SkipBack, RotateCcw, ListFilter, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
 import { formatDate } from '../lib/dateFormat';
 import { SESSION_TAPE_START_ET, getTzForTicker, getTzLabel, getUtcTimeFromEt, stepTradingDay } from '../lib/timezones';
@@ -42,6 +42,17 @@ export function labelsThatFit(marks: readonly { timeMs: number; percent: number;
   return new Set(shown.map((s) => s.timeMs));
 }
 
+function formatClock(ms: number | null, ticker: string): string {
+  if (!ms) return '--:--:--';
+  return formatDate(ms, 'en-US', {
+    timeZone: getTzForTicker(ticker),
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+}
+
 export function PlaybackBar({
   totalRealized,
   totalUnrealized,
@@ -56,7 +67,10 @@ export function PlaybackBar({
   selectedDate,
   onChangeDate,
 }: PlaybackBarProps) {
-  const currentTime = usePlaybackStore((state) => state.currentTime);
+  // Whole replay seconds. The playhead moves on every frame, but nothing here shows less than a
+  // second, so the bar renders when the second changes. The clock's milliseconds and the tick
+  // counter subscribe on their own (ReplayClock, TickCounter).
+  const currentTime = usePlaybackStore((state) => (state.currentTime === null ? null : Math.floor(state.currentTime / 1000) * 1000));
   const isPaused = usePlaybackStore((state) => state.isPaused);
   const playbackSpeed = usePlaybackStore((state) => state.playbackSpeed);
   const masterData = usePlaybackStore((state) => state.masterData);
@@ -65,7 +79,6 @@ export function PlaybackBar({
   const isLoadingTicks = usePlaybackStore((state) => state.isLoadingTicks);
   const tickLoadErrors = usePlaybackStore((state) => state.tickLoadErrors);
   const bufferedTicks = usePlaybackStore((state) => state.bufferedTicks);
-  const currentTickIndex = usePlaybackStore((state) => state.currentTickIndex);
   const totalTicks = usePlaybackStore((state) => state.totalTicks);
 
   const setPaused = usePlaybackStore((state) => state.setPaused);
@@ -175,7 +188,6 @@ export function PlaybackBar({
     return { minTime: min, maxTime: max };
   }, [bufferedTicks, masterData, currentTime, sessionTicker]);
 
-  const [jumpTimeText, setJumpTimeText] = useState('');
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverPercent, setHoverPercent] = useState<number>(0);
   const [isHovering, setIsHovering] = useState<boolean>(false);
@@ -327,59 +339,25 @@ export function PlaybackBar({
     seekTickTime(val);
   };
 
-  const handleJumpSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = jumpTimeText.trim();
-    if (!trimmed) return;
-    const parts = trimmed.split(':');
-    if (parts.length >= 2) {
-      const hh = parts[0].padStart(2, '0');
-      const mm = parts[1].padStart(2, '0');
-      const ss = parts[2] ? parts[2].padStart(2, '0') : '00';
-      const baseMs = currentTime || minTime || Date.now();
-      const tz = getTzForTicker(sessionTicker);
-      const dateStr = formatDate(baseMs, 'en-CA', { timeZone: tz });
-      const targetUtcStr = getUtcTimeFromEt(dateStr, `${hh}:${mm}`);
-      let targetMs = new Date(targetUtcStr.replace(' ', 'T') + 'Z').getTime();
-      targetMs += parseInt(ss, 10) * 1000;
-      if (!isNaN(targetMs)) {
-        seekTickTime(targetMs);
-        setJumpTimeText('');
-      }
-    }
+  const handleJump = (text: string): boolean => {
+    const parts = text.trim().split(':');
+    if (parts.length < 2) return false;
+    const hh = parts[0].padStart(2, '0');
+    const mm = parts[1].padStart(2, '0');
+    const baseMs = currentTime || minTime || Date.now();
+    const dateStr = formatDate(baseMs, 'en-CA', { timeZone: getTzForTicker(sessionTicker) });
+    const targetUtcStr = getUtcTimeFromEt(dateStr, `${hh}:${mm}`);
+    const targetMs = new Date(targetUtcStr.replace(' ', 'T') + 'Z').getTime() + parseInt(parts[2] || '0', 10) * 1000;
+    if (isNaN(targetMs)) return false;
+    seekTickTime(targetMs);
+    return true;
   };
 
-  const formatTimeOnly = (ms: number | null) => {
-    if (!ms) return '--:--:--';
-    const tz = getTzForTicker(sessionTicker);
-    return formatDate(ms, 'en-US', {
-      timeZone: tz,
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false
-    });
-  };
-
-  const formatDisplayTime = (ms: number | null) => {
-    if (!ms) return '--:--:--';
-    const tz = getTzForTicker(sessionTicker);
-    const label = getTzLabel(tz);
-
-    const date = new Date(ms);
-    const timeStr = formatDate(date, 'en-US', {
-      timeZone: tz,
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false
-    });
-    const msDigits = String(date.getMilliseconds()).padStart(3, '0');
-    return `${timeStr}.${msDigits} ${label}`;
-  };
+  const formatTimeOnly = (ms: number | null) => formatClock(ms, sessionTicker);
 
   const togglePlay = () => {
-    if (isPaused && minTime !== null && maxTime !== null && currentTime !== null && currentTime >= maxTime) {
+    const { currentTime: now, currentTickIndex } = usePlaybackStore.getState();
+    if (isPaused && minTime !== null && maxTime !== null && now !== null && now >= maxTime) {
       seekTickTime(minTime);
       setPaused(false);
     } else if (isPaused && currentTickIndex >= totalTicks - 1 && totalTicks > 0) {
@@ -407,421 +385,265 @@ export function PlaybackBar({
   }, [masterData, currentDateStr, sessionTicker]);
   const canPlay = bufferedTicks.length > 0 || hasBarsForCurrentDate;
 
+  const progress = minTime !== null && maxTime !== null ? ((sliderValue - minTime) / (maxTime - minTime)) * 100 : 0;
+  const stepLabel = stepMinutes === 0 ? '1 Tick' : `${stepMinutes}m`;
+
   return (
-    <div 
-      className="playback-bar" 
+    <div
+      className="playback-bar"
       data-ticks-loading={isLoadingTicks ? "true" : "false"}
       data-total-ticks={totalTicks}
-      style={{ paddingLeft: '16px', display: 'flex', alignItems: 'center', columnGap: '10px' }}
     >
-      
-      {/* PnL metrics */}
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: '10px', 
-        fontSize: '0.75rem', fontWeight: 700, fontFamily: 'JetBrains Mono, monospace',
-        marginRight: '12px', paddingRight: '12px', borderRight: '1px solid rgba(255,255,255,0.1)'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <span style={{ color: 'var(--text-secondary)' }}>R:</span>
-          <span style={{ color: totalRealized >= 0 ? '#26a69a' : '#ef5350' }}>
-            {totalRealized >= 0 ? '+' : ''}{PNL_FORMAT.format(totalRealized)}
-          </span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <span style={{ color: 'var(--text-secondary)' }}>U:</span>
-          <span style={{ color: totalUnrealized >= 0 ? '#26a69a' : '#ef5350' }}>
-            {totalUnrealized >= 0 ? '+' : ''}{PNL_FORMAT.format(totalUnrealized)}
-          </span>
-        </div>
-      </div>
-
-      {/* Current Replay Time Display */}
-      <div className="time-display" style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: '0.8rem', minWidth: '125px' }}>
-        {formatDisplayTime(currentTime)}
-      </div>
-
-      {/* Shown when nothing is loaded, or when the chosen day has no data of its own (a day that has
-          not happened yet still loads the bars before it, so the charts alone do not say so). */}
-      {((bufferedTicks.length === 0 && masterData.length === 0) || (!canPlay && !isLoadingTicks)) && (
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '6px',
-          fontFamily: 'JetBrains Mono, monospace',
-          fontSize: '11px',
-          padding: '2px 8px',
-          backgroundColor: 'rgba(239, 83, 80, 0.15)',
-          color: '#ef5350',
-          borderRadius: '4px',
-          border: '1px solid rgba(239, 83, 80, 0.3)',
-          whiteSpace: 'nowrap'
-        }}>
-          Market Closed / No Data
-        </div>
-      )}
-
-      {/* Tick tape failed to load (timeout / backend error): say so instead of silently
-          replaying the symbol from synthesized 1-minute bar prices. */}
-      {tickLoadErrors.length > 0 && !isLoadingTicks && (
-        <div
-          data-testid="tick-load-error"
-          title="The tick tape for these symbols failed to load. They replay from 1-minute bars until the session is re-initialized."
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            fontFamily: 'JetBrains Mono, monospace',
-            fontSize: '11px',
-            padding: '2px 8px',
-            backgroundColor: 'rgba(255, 167, 38, 0.15)',
-            color: '#ffa726',
-            borderRadius: '4px',
-            border: '1px solid rgba(255, 167, 38, 0.3)',
-            whiteSpace: 'nowrap'
-          }}
-        >
-          Ticks failed: {tickLoadErrors.join(', ')}
-        </div>
-      )}
-
-      {/* Playback Transport Controls */}
-      <div className="playback-controls" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-        <button 
-          className="btn-icon" 
-          onClick={stepBackward} 
-          data-testid="step-backward-btn"
-          title={stepMinutes === 0 ? "Step 1 Tick Backward" : `Step ${stepMinutes}m Backward`}
-          aria-label={stepMinutes === 0 ? "Step 1 Tick Backward" : `Step ${stepMinutes}m Backward`}
-        >
-          <SkipBack size={18} />
-        </button>
-        <button 
-          className="btn-primary" 
-          onClick={togglePlay} 
-          disabled={!canPlay || isLoadingTicks}
-          title={!canPlay ? "Market Closed: No data recorded for this date" : undefined}
-          style={{ padding: '4px 12px', fontSize: '11px', fontWeight: 700 }}
-        >
-          {isLoadingTicks ? 'LOADING...' : (!isPaused ? <Pause size={16} /> : <Play size={16} />)}
-          {isLoadingTicks ? '' : (!isPaused ? 'PAUSE' : 'PLAY')}
-        </button>
-        <button 
-          className="btn-icon" 
-          onClick={stepForward} 
-          data-testid="step-forward-btn"
-          title={stepMinutes === 0 ? "Step 1 Tick Forward" : `Step ${stepMinutes}m Forward`}
-          aria-label={stepMinutes === 0 ? "Step 1 Tick Forward" : `Step ${stepMinutes}m Forward`}
-        >
-          <SkipForward size={18} />
-        </button>
-        <button className="btn-icon" onClick={onResetToOpen} title="Reset to Start"><RotateCcw size={18} /></button>
-
-        {/* Step Size Selector */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: '4px' }}>
-          <span style={{ fontSize: '10px', color: 'var(--text-secondary)', fontWeight: 600 }}>STEP</span>
-          <select 
-            data-testid="playback-step-select"
-            aria-label="Playback step size"
-            value={stepMinutes} 
-            onChange={(e) => setStepMinutes(parseFloat(e.target.value))}
-            style={{
-              width: 'auto',
-              padding: '2px 4px',
-              fontSize: '11px',
-              fontFamily: 'JetBrains Mono, monospace',
-              background: 'rgba(0,0,0,0.2)',
-              border: '1px solid #2a2e39',
-              borderRadius: '3px',
-              color: '#d1d4dc',
-              cursor: 'pointer'
-            }}
-          >
-            <option value={1}>1m</option>
-            <option value={2}>2m</option>
-            <option value={3}>3m</option>
-            <option value={5}>5m</option>
-            <option value={10}>10m</option>
-            <option value={15}>15m</option>
-            <option value={30}>30m</option>
-            <option value={0}>1 tick</option>
-          </select>
-        </div>
-
-        {/* Previous / next trading day */}
-        {onChangeDate && selectedDate && (
-          <DayButtons selectedDate={selectedDate} onChangeDate={onChangeDate} />
-        )}
-
-        {/* Next Symbol Button */}
-        {onNextSymbol && (
-          <button
-            className="btn-icon"
-            onClick={onNextSymbol}
-            data-testid="next-symbol-btn"
-            title={nextSymbol ? `Next Symbol: ${nextSymbol} (Space)` : "Next Symbol (Space)"}
-            aria-label={nextSymbol ? `Next Symbol: ${nextSymbol}` : "Next Symbol"}
-            style={{
-              padding: '4px 8px',
-              backgroundColor: 'rgba(255, 255, 255, 0.05)',
-              color: '#d1d4dc',
-              border: '1px solid #2a2e39',
-              borderRadius: '4px',
-              fontSize: '11px',
-              fontFamily: 'JetBrains Mono, monospace',
-              fontWeight: 600,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-              marginLeft: '4px',
-              userSelect: 'none',
-              flexShrink: 0,
-            }}
-          >
-            <ArrowRight size={14} />
-            <span>NEXT SYMBOL</span>
-          </button>
-        )}
-      </div>
-
-      {/* Slider and speed controls stay together: when the window is too narrow for one row, this
-          group moves to a second row as a whole (see .playback-bar) instead of overlapping. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 1 0', minWidth: 'min-content' }}>
-      {/* Time-based scrubber slider */}
-      {canPlay && minTime !== null && maxTime !== null && (
-        <div 
-          className="playback-seek-container"
-          style={{ 
-            display: 'flex', 
-            alignItems: 'center', 
-            gap: '10px', 
-            flex: 1, 
-            minWidth: 'min-content'
-          }}
-        >
-          {/* Main Scrubber Track Wrapper with Markers & Hover Tooltip */}
-          <div
-            ref={attachTrack}
-            className="playback-scrubber-wrapper"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              flex: 1,
-              position: 'relative',
-              minWidth: '320px', // below this 08:30 and 09:30 run into each other
-              padding: '2px 0',
-            }}
-            onMouseEnter={() => setIsHovering(true)}
-            onMouseLeave={() => setIsHovering(false)}
-            onMouseMove={handleTrackMouseMove}
-          >
-            {/* Hover timestamp tooltip & guide line */}
-            {isHovering && hoverTime !== null && (
-              <>
-                <div
-                  data-testid="playback-hover-timestamp"
-                  style={{
-                    position: 'absolute',
-                    bottom: 'calc(100% + 4px)',
-                    left: `${hoverPercent}%`,
-                    transform: 'translateX(-50%)',
-                    backgroundColor: '#1e222d',
-                    color: '#2962ff',
-                    border: '1px solid #2962ff',
-                    boxShadow: '0 2px 6px rgba(0,0,0,0.5)',
-                    borderRadius: '3px',
-                    padding: '1px 5px',
-                    fontSize: '10px',
-                    fontFamily: 'JetBrains Mono, monospace',
-                    fontWeight: 600,
-                    whiteSpace: 'nowrap',
-                    pointerEvents: 'none',
-                    zIndex: 100,
-                  }}
-                >
-                  {formatTimeOnly(hoverTime)}
-                </div>
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    bottom: '12px',
-                    left: `${hoverPercent}%`,
-                    width: '1px',
-                    backgroundColor: 'rgba(41, 98, 255, 0.4)',
-                    pointerEvents: 'none',
-                    zIndex: 5,
-                  }}
-                />
-              </>
-            )}
-
-            <input
-              type="range"
-              list="playback-time-markers"
-              data-testid="playback-time-slider"
-              aria-label="Time-based playback slider"
-              min={minTime}
-              max={maxTime}
-              step={1000}
-              value={sliderValue}
-              onChange={handleSliderChange}
-              title={`Replay Time: ${formatTimeOnly(sliderValue)} (${currentTickIndex >= 0 ? currentTickIndex + 1 : 0}/${totalTicks} ticks)`}
-              style={{
-                width: '100%',
-                accentColor: '#2962ff',
-                cursor: 'pointer',
-                margin: 0,
-                height: '14px',
-              }}
-            />
-
-            {/* Datalist for browser native ticks */}
-            <datalist id="playback-time-markers">
-              {timelineMarks.map((m) => (
-                <option key={m.timeMs} value={m.timeMs} label={m.label} />
-              ))}
-            </datalist>
-
-            {/* Visual timestamp marks along the seek track */}
+      {/* Row 1: the timeline, across the whole bar */}
+      <div className="playback-timeline-row">
+        {canPlay && minTime !== null && maxTime !== null && (
+          <div className="playback-seek-container" style={{ flex: 1 }}>
             <div
-              data-testid="playback-timeline-marks"
-              style={{
-                position: 'relative',
-                width: '100%',
-                height: '15px',
-                marginTop: '1px',
-                pointerEvents: 'none',
-                userSelect: 'none',
-              }}
+              ref={attachTrack}
+              className="playback-scrubber-wrapper"
+              onMouseEnter={() => setIsHovering(true)}
+              onMouseLeave={() => setIsHovering(false)}
+              onMouseMove={handleTrackMouseMove}
             >
-              {timelineMarks.map((mark, idx) => (
-                <div
-                  key={mark.timeMs}
-                  data-testid={`timeline-mark-${idx}`}
-                  style={{
-                    position: 'absolute',
-                    left: `${mark.percent}%`,
-                    top: mark.isStaggered && trackWidth === 0 ? '5px' : '0px',
-                    transform: mark.percent === 0 ? 'none' : mark.percent === 100 ? 'translateX(-100%)' : 'translateX(-50%)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: mark.percent === 0 ? 'flex-start' : mark.percent === 100 ? 'flex-end' : 'center',
-                    fontSize: '9px',
-                    fontFamily: 'JetBrains Mono, monospace',
-                    fontWeight: mark.isKeyMilestone ? 700 : 400,
-                    color: mark.color || '#787b86',
-                    lineHeight: 1,
-                  }}
-                >
-                  <span
+              {/* Hover timestamp tooltip & guide line */}
+              {isHovering && hoverTime !== null && (
+                <>
+                  <div data-testid="playback-hover-timestamp" className="playback-hover-time" style={{ left: `${hoverPercent}%` }}>
+                    {formatTimeOnly(hoverTime)}
+                  </div>
+                  <div className="playback-hover-line" style={{ left: `${hoverPercent}%` }} />
+                </>
+              )}
+
+              <input
+                type="range"
+                list="playback-time-markers"
+                data-testid="playback-time-slider"
+                aria-label="Time-based playback slider"
+                className="playback-slider"
+                min={minTime}
+                max={maxTime}
+                step={1000}
+                value={sliderValue}
+                onChange={handleSliderChange}
+                title={`Replay Time: ${formatTimeOnly(sliderValue)}`}
+                style={{ '--progress': `${progress}%` } as React.CSSProperties}
+              />
+
+              {/* Datalist for browser native ticks */}
+              <datalist id="playback-time-markers">
+                {timelineMarks.map((m) => (
+                  <option key={m.timeMs} value={m.timeMs} label={m.label} />
+                ))}
+              </datalist>
+
+              {/* Visual timestamp marks along the seek track */}
+              <div data-testid="playback-timeline-marks" className="playback-marks">
+                {timelineMarks.map((mark, idx) => (
+                  <div
+                    key={mark.timeMs}
+                    data-testid={`timeline-mark-${idx}`}
+                    className={`playback-mark ${mark.isMajor ? 'is-major' : ''} ${mark.isKeyMilestone ? 'is-open' : ''}`}
                     style={{
-                      width: mark.isKeyMilestone ? '2px' : '1px',
-                      height: mark.isStaggered && trackWidth === 0 ? '5px' : '3px',
-                      backgroundColor: mark.color || (mark.isMajor ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.2)'),
-                      marginBottom: '1px',
+                      left: `${mark.percent}%`,
+                      top: mark.isStaggered && trackWidth === 0 ? '5px' : '0px',
+                      transform: mark.percent === 0 ? 'none' : mark.percent === 100 ? 'translateX(-100%)' : 'translateX(-50%)',
+                      alignItems: mark.percent === 0 ? 'flex-start' : mark.percent === 100 ? 'flex-end' : 'center',
                     }}
-                  />
-                  {visibleLabels.has(mark.timeMs) && <span data-testid="timeline-label">{mark.label}</span>}
-                </div>
-              ))}
+                  >
+                    <span className="playback-mark-line" />
+                    {visibleLabels.has(mark.timeMs) && <span data-testid="timeline-label">{mark.label}</span>}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
+        )}
 
-          {/* Time display, Jump form & tick counter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-            <span 
-              data-testid="playback-time-label"
-              title={`Current: ${formatTimeOnly(sliderValue)} | End: ${formatTimeOnly(maxTime)}`}
-              style={{ fontSize: '11px', color: '#787b86', fontFamily: 'JetBrains Mono, monospace', whiteSpace: 'nowrap' }}
-            >
-              {formatTimeOnly(sliderValue)} / {formatTimeOnly(maxTime)}
-            </span>
-            <form 
-              onSubmit={handleJumpSubmit}
-              style={{ display: 'flex', alignItems: 'center' }}
-            >
-              <input
-                type="text"
-                data-testid="time-jump-input"
-                aria-label="Jump to time HH:MM:SS"
-                placeholder="HH:MM:SS"
-                value={jumpTimeText}
-                onChange={(e) => setJumpTimeText(e.target.value)}
-                style={{
-                  width: '64px',
-                  height: '20px',
-                  padding: '2px 4px',
-                  fontSize: '10px',
-                  fontFamily: 'JetBrains Mono, monospace',
-                  backgroundColor: 'rgba(0, 0, 0, 0.3)',
-                  border: '1px solid #2a2e39',
-                  borderRadius: '3px',
-                  color: '#d1d4dc',
-                  textAlign: 'center',
-                }}
-                title="Jump to specific time (e.g. 09:30:00 or 10:15)"
-              />
-            </form>
-            {/* Subtle tick counter display */}
-            <span 
-              data-testid="tick-counter" 
-              title="Current tick / total buffered ticks"
-              style={{ fontSize: '9px', color: '#555865', fontFamily: 'JetBrains Mono, monospace', whiteSpace: 'nowrap' }}
-            >
-              {currentTickIndex >= 0 ? currentTickIndex + 1 : 0}/{totalTicks}
-            </span>
-          </div>
-        </div>
-      )}
+        {/* Shown when nothing is loaded, or when the chosen day has no data of its own (a day that has
+            not happened yet still loads the bars before it, so the charts alone do not say so). */}
+        {((bufferedTicks.length === 0 && masterData.length === 0) || (!canPlay && !isLoadingTicks)) && (
+          <div className="playback-notice is-error">Market Closed / No Data</div>
+        )}
 
-      {/* Speed Multiplier */}
-      <div style={{display: 'flex', alignItems: 'center', gap: '6px', marginLeft: 'auto', flexShrink: 0}}>
-        <span style={{fontSize: '0.75rem', color: 'var(--text-secondary)'}}>SPEED</span>
-        <select 
-          data-testid="playback-speed-select"
-          aria-label="Playback speed"
-          value={playbackSpeed} 
-          onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))} 
-          style={{width: 'auto', padding: '2px 6px', fontSize: '11px', background: 'rgba(0,0,0,0.2)', border: '1px solid #2a2e39', borderRadius: '3px', color: '#d1d4dc', cursor: 'pointer'}}
-        >
-          <option value={0.5}>0.5x</option>
-          <option value={1}>1.0x</option>
-          <option value={2}>2.0x</option>
-          <option value={5}>5.0x</option>
-          <option value={10}>10.0x</option>
-          <option value={25}>25.0x</option>
-          <option value={50}>50.0x</option>
-          <option value={100}>100.0x</option>
-        </select>
-
-        {/* Time & Sales Toggle Button */}
-        {onToggleTape && (
-          <button
-            onClick={onToggleTape}
-            className={`btn-icon ${isTapeOpen ? 'active' : ''}`}
-            style={{
-              padding: '4px 8px',
-              backgroundColor: isTapeOpen ? '#2962ff' : 'rgba(0,0,0,0.2)',
-              color: isTapeOpen ? '#ffffff' : '#787b86',
-              border: '1px solid #2a2e39',
-              borderRadius: '4px',
-              fontSize: '11px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              cursor: 'pointer',
-            }}
-            title="Toggle Time & Sales Order Flow Tape"
+        {/* Tick tape failed to load (timeout / backend error): say so instead of silently
+            replaying the symbol from synthesized 1-minute bar prices. */}
+        {tickLoadErrors.length > 0 && !isLoadingTicks && (
+          <div
+            data-testid="tick-load-error"
+            className="playback-notice is-warning"
+            title="The tick tape for these symbols failed to load. They replay from 1-minute bars until the session is re-initialized."
           >
-            <ListFilter size={14} />
-            <span>TAPE</span>
-          </button>
+            Ticks failed: {tickLoadErrors.join(', ')}
+          </div>
         )}
       </div>
+
+      {/* Row 2: when (left), transport (centre), account and tools (right). The side columns share the
+          space left over equally, so nothing that changes width there can move the transport. */}
+      <div className="playback-main-row">
+        <div className="playback-group">
+          <div className="playback-clock" data-testid="playback-time-label">
+            <ReplayClock sessionTicker={sessionTicker} />
+            {maxTime !== null && <span className="playback-clock-end" title="End of the session">/ {formatTimeOnly(maxTime)}</span>}
+          </div>
+          {canPlay && minTime !== null && maxTime !== null && <JumpToTime onJump={handleJump} />}
+          {onChangeDate && selectedDate && (
+            <DayButtons selectedDate={selectedDate} onChangeDate={onChangeDate} />
+          )}
+        </div>
+
+        <div className="playback-controls">
+          <button className="btn-icon" onClick={onResetToOpen} title="Reset to Start" aria-label="Reset to Start"><RotateCcw size={16} /></button>
+          <button
+            className="btn-icon"
+            onClick={stepBackward}
+            data-testid="step-backward-btn"
+            title={`Step ${stepLabel} Backward`}
+            aria-label={`Step ${stepLabel} Backward`}
+          >
+            <SkipBack size={18} />
+          </button>
+          <button
+            className="btn-primary playback-play"
+            onClick={togglePlay}
+            disabled={!canPlay || isLoadingTicks}
+            title={!canPlay ? "Market Closed: No data recorded for this date" : undefined}
+          >
+            {isLoadingTicks ? 'LOADING...' : (!isPaused ? <Pause size={16} /> : <Play size={16} />)}
+            {isLoadingTicks ? '' : (!isPaused ? 'PAUSE' : 'PLAY')}
+          </button>
+          <button
+            className="btn-icon"
+            onClick={stepForward}
+            data-testid="step-forward-btn"
+            title={`Step ${stepLabel} Forward`}
+            aria-label={`Step ${stepLabel} Forward`}
+          >
+            <SkipForward size={18} />
+          </button>
+
+          <label className="playback-field">
+            <span>STEP</span>
+            <select
+              data-testid="playback-step-select"
+              aria-label="Playback step size"
+              value={stepMinutes}
+              onChange={(e) => setStepMinutes(parseFloat(e.target.value))}
+            >
+              <option value={1}>1m</option>
+              <option value={2}>2m</option>
+              <option value={3}>3m</option>
+              <option value={5}>5m</option>
+              <option value={10}>10m</option>
+              <option value={15}>15m</option>
+              <option value={30}>30m</option>
+              <option value={0}>1 tick</option>
+            </select>
+          </label>
+          <label className="playback-field">
+            <span>SPEED</span>
+            <select
+              data-testid="playback-speed-select"
+              aria-label="Playback speed"
+              value={playbackSpeed}
+              onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))}
+            >
+              <option value={0.5}>0.5x</option>
+              <option value={1}>1x</option>
+              <option value={2}>2x</option>
+              <option value={5}>5x</option>
+              <option value={10}>10x</option>
+              <option value={25}>25x</option>
+              <option value={50}>50x</option>
+              <option value={100}>100x</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="playback-group is-right">
+          <TickCounter />
+          <div className="playback-pnl">
+            <Pnl label="R:" title="Realized profit and loss" value={totalRealized} />
+            <Pnl label="U:" title="Unrealized profit and loss" value={totalUnrealized} />
+          </div>
+
+          {onNextSymbol && (
+            <button
+              className="playback-btn"
+              onClick={onNextSymbol}
+              data-testid="next-symbol-btn"
+              title={nextSymbol ? `Next Symbol: ${nextSymbol} (Space)` : "Next Symbol (Space)"}
+              aria-label={nextSymbol ? `Next Symbol: ${nextSymbol}` : "Next Symbol"}
+            >
+              <span>NEXT<span className="playback-long-label"> SYMBOL</span></span>
+              <ArrowRight size={14} />
+            </button>
+          )}
+
+          {onToggleTape && (
+            <button
+              onClick={onToggleTape}
+              className={`playback-btn ${isTapeOpen ? 'active' : ''}`}
+              aria-pressed={isTapeOpen}
+              title="Toggle Time & Sales Order Flow Tape"
+            >
+              <ListFilter size={14} />
+              <span>TAPE</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
+  );
+}
+
+/** The replay clock with milliseconds: the only part of the bar that renders on every frame. */
+function ReplayClock({ sessionTicker }: { sessionTicker: string }) {
+  const ms = usePlaybackStore((state) => state.currentTime);
+  if (!ms) return <span className="time-display">--:--:--</span>;
+  return (
+    <span className="time-display">
+      {formatClock(ms, sessionTicker)}
+      <span className="playback-clock-ms">.{String(new Date(ms).getMilliseconds()).padStart(3, '0')} {getTzLabel(getTzForTicker(sessionTicker))}</span>
+    </span>
+  );
+}
+
+function TickCounter() {
+  const index = usePlaybackStore((state) => state.currentTickIndex);
+  const total = usePlaybackStore((state) => state.totalTicks);
+  return (
+    <span data-testid="tick-counter" className="playback-tick-counter" title="Current tick / total buffered ticks">
+      {index >= 0 ? index + 1 : 0}/{total}
+    </span>
+  );
+}
+
+function Pnl({ label, title, value }: { label: string; title: string; value: number }) {
+  return (
+    <span title={title}>
+      <span className="playback-pnl-label">{label}</span>
+      <span className={value >= 0 ? 'is-up' : 'is-down'}>{value >= 0 ? '+' : ''}{PNL_FORMAT.format(value)}</span>
+    </span>
+  );
+}
+
+function JumpToTime({ onJump }: { onJump: (text: string) => boolean }) {
+  const [text, setText] = useState('');
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (onJump(text)) setText(''); }}>
+      <input
+        type="text"
+        className="playback-jump"
+        data-testid="time-jump-input"
+        aria-label="Jump to time HH:MM:SS"
+        placeholder="HH:MM:SS"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        title="Jump to specific time (e.g. 09:30:00 or 10:15)"
+      />
+    </form>
   );
 }
 
@@ -829,27 +651,14 @@ export function PlaybackBar({
 function DayButtons({ selectedDate, onChangeDate }: { selectedDate: string; onChangeDate: (date: string) => void }) {
   const prev = stepTradingDay(selectedDate, -1);
   const next = stepTradingDay(selectedDate, 1);
-  const style: React.CSSProperties = {
-    padding: '4px 8px',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    color: '#d1d4dc',
-    border: '1px solid #2a2e39',
-    borderRadius: '4px',
-    fontSize: '11px',
-    fontFamily: 'JetBrains Mono, monospace',
-    fontWeight: 600,
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  };
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: '4px' }}>
-      <button type="button" data-testid="prev-day-btn" onClick={() => onChangeDate(prev)} title={`Previous trading day: ${prev}`} aria-label={`Previous trading day ${prev}`} style={style}>
-        ◀ DAY
+    <div className="playback-day">
+      <button type="button" data-testid="prev-day-btn" onClick={() => onChangeDate(prev)} title={`Previous trading day: ${prev}`} aria-label={`Previous trading day ${prev}`}>
+        <ChevronLeft size={16} />
       </button>
-      <span data-testid="replay-date" style={{ fontSize: '11px', color: 'var(--text-secondary)', fontFamily: 'JetBrains Mono, monospace', whiteSpace: 'nowrap' }}>{selectedDate}</span>
-      <button type="button" data-testid="next-day-btn" onClick={() => onChangeDate(next)} title={`Next trading day: ${next}`} aria-label={`Next trading day ${next}`} style={style}>
-        DAY ▶
+      <span data-testid="replay-date">{selectedDate}</span>
+      <button type="button" data-testid="next-day-btn" onClick={() => onChangeDate(next)} title={`Next trading day: ${next}`} aria-label={`Next trading day ${next}`}>
+        <ChevronRight size={16} />
       </button>
     </div>
   );

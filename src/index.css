@@ -7,7 +7,7 @@
   --text-primary: #ffffff;
   --text-secondary: #94a3b8;
   --glass-blur: blur(12px);
-  --font-mono: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, 'Roboto Mono', 'Courier New', monospace;
 }
 
 * {
@@ -234,11 +234,6 @@ body {
   .gutter-h {
     height: 16px;
   }
-
-  [data-testid="next-symbol-btn"] {
-    padding: 6px 12px;
-    min-height: 32px;
-  }
 }
 
 /* Assign areas for complex Grid-3 variants */
@@ -304,7 +299,14 @@ body {
 }
 
 .chart-header {
-  padding: 2px 10px;
+  /* Its own width decides what fits: the same window can hold one chart or three. That makes it a
+     stacking context, so its menus need the z-index here to open over the chart. */
+  container-type: inline-size;
+  position: relative;
+  z-index: 1100;
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 2px 6px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -337,11 +339,56 @@ body {
   opacity: 0.2;
 }
 
-.chart-controls {
+.chart-controls,
+.chart-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   flex-shrink: 0;
+}
+
+.tf-pills {
+  display: flex;
+  align-items: center;
+}
+
+.tf-pill {
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  padding: 3px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #787b86;
+  cursor: pointer;
+}
+
+.tf-pill:hover { color: #fff; }
+
+.tf-pill.active {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.chart-spread {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.chart-spread strong {
+  /* Fixed room for the number, so nothing beside it moves as it changes. */
+  display: inline-block;
+  min-width: 6ch;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #fff;
+}
+
+/* A narrow chart keeps the timeframe menu, which lists the same four, and the spread. */
+@container (max-width: 380px) {
+  .tf-pills { display: none; }
 }
 
 /* ... existing select/input styles ... */
@@ -392,6 +439,42 @@ body {
   min-width: 42px;
   justify-content: center;
   padding: 6px;
+}
+
+/* The chart's own bar is one slim row: no boxes around controls until they are used. */
+.chart-header .custom-select {
+  min-width: 0;
+  gap: 3px;
+  padding: 3px 6px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 12px;
+}
+
+.chart-header .custom-select:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.chart-header .custom-select.active {
+  background: rgba(38, 166, 154, 0.15);
+}
+
+.chart-header .custom-select.active-drawing {
+  background: rgba(251, 140, 0, 0.15);
+}
+
+.chart-header .custom-select.group-active {
+  background: rgba(var(--group-rgb), 0.15);
+}
+
+@media (pointer: coarse) {
+  .chart-header .custom-select,
+  .chart-header .tf-pill,
+  .chart-header .btn-icon {
+    min-width: 30px;
+    min-height: 30px;
+    justify-content: center;
+  }
 }
 
 /* Dropdown Floating Menus */
@@ -588,26 +671,338 @@ input:focus {
 }
 
 .playback-bar {
-  /* One 40px row when everything fits; a narrower window gets a second row, and the charts
-     above give up that height. */
-  min-height: 40px;
+  /* Two rows: the timeline across the whole width, then the controls. */
   flex-shrink: 0;
-  flex-wrap: wrap;
-  row-gap: 2px;
-  /* Was rgba(0,0,0,0.9) + blur. The bar re-renders on every playback frame and sits at
+  /* Was rgba(0,0,0,0.9) + blur. The bar changes on every playback frame and sits at
      z-index 10000 over the chart area, so its backdrop changes 60x/second and forced a
      re-blur each frame. At 0.9 alpha the blur contributed almost nothing visually; the
      alpha is raised to compensate so the bar reads the same.
      Keep this free of backdrop-filter. */
-  background: rgba(0, 0, 0, 0.96);
+  background: rgba(8, 9, 12, 0.98);
   border-top: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 12px;
+  position: relative;
+  z-index: 10000;
+  font-size: 11px;
+}
+
+.playback-timeline-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+}
+
+.playback-seek-container {
+  display: flex;
+  min-width: 0;
+}
+
+.playback-scrubber-wrapper {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.playback-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.playback-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent-green) var(--progress, 0%), rgba(255, 255, 255, 0.16) var(--progress, 0%));
+}
+
+.playback-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.playback-slider::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent-green);
+}
+
+.playback-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.playback-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: none;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.playback-slider:focus-visible {
+  outline: 2px solid var(--accent-green);
+  outline-offset: 1px;
+}
+
+.playback-marks {
+  position: relative;
+  height: 12px;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.playback-mark {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  font-size: 9px;
+  font-family: var(--font-mono);
+  line-height: 1;
+  color: #787b86;
+}
+
+.playback-mark.is-open {
+  color: var(--accent-green);
+  font-weight: 700;
+}
+
+.playback-mark-line {
+  width: 1px;
+  height: 3px;
+  margin-bottom: 0;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.playback-mark.is-major .playback-mark-line {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.playback-mark.is-open .playback-mark-line {
+  width: 2px;
+  background: var(--accent-green);
+}
+
+.playback-hover-time {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #1e222d;
+  border: 1px solid var(--accent-green);
+  color: #fff;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 100;
+}
+
+.playback-hover-line {
+  position: absolute;
+  top: 0;
+  bottom: 12px;
+  width: 1px;
+  background: rgba(38, 166, 154, 0.6);
+  pointer-events: none;
+}
+
+.playback-notice {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.playback-notice.is-error {
+  color: var(--accent-red);
+  background: rgba(239, 83, 80, 0.15);
+}
+
+.playback-notice.is-warning {
+  color: #ffa726;
+  background: rgba(255, 167, 38, 0.15);
+}
+
+.playback-main-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 32px;
+}
+
+/* The two sides take equal room, which keeps the transport in the middle. With too little room
+   for all three, the last one moves to a row of its own instead of overlapping. */
+.playback-group {
+  flex: 1 1 0;
+  min-width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.playback-group.is-right {
+  justify-content: flex-end;
+}
+
+.playback-clock {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.time-display {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent-green);
+}
+
+.playback-clock-ms,
+.playback-clock-end,
+.playback-tick-counter,
+.playback-pnl-label,
+.playback-field > span {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.playback-tick-counter {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.playback-pnl {
+  display: flex;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.playback-pnl > span {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.playback-pnl .is-up,
+.playback-pnl .is-down {
+  /* Up to +9999.99 without moving what is beside it. */
+  min-width: 8ch;
+}
+
+.playback-pnl .is-up { color: var(--accent-green); }
+.playback-pnl .is-down { color: var(--accent-red); }
+
+/* One look for everything in the bar that can be pressed or typed in */
+.playback-btn,
+.playback-field,
+.playback-day,
+.playback-jump {
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #d1d4dc;
+  font-size: 11px;
+}
+
+.playback-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.playback-btn:hover,
+.playback-day button:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.playback-btn.active {
+  background: rgba(38, 166, 154, 0.2);
+  color: var(--accent-green);
+}
+
+.playback-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 8px;
+}
+
+.playback-field select {
+  width: auto;
+  height: 100%;
+  padding: 0 6px 0 2px;
+  background: transparent;
+  border: none;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* The open list is drawn by the system, on its own background. */
+.playback-field select option {
+  background: #14161c;
+  color: #fff;
+}
+
+.playback-jump {
+  width: 72px;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  text-align: center;
+}
+
+.playback-day {
+  display: flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.playback-day button {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 16px;
-  column-gap: 12px;
-  position: relative;
-  z-index: 10000;
+  width: 26px;
+  height: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
 }
 
 .layout-selector {
@@ -724,7 +1119,50 @@ input:focus {
 .playback-controls {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 6px;
+}
+
+.playback-play {
+  justify-content: center;
+  gap: 6px;
+  /* PLAY, PAUSE and LOADING... take the same room, so the buttons beside it stay put. */
+  width: 92px;
+  height: 28px;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.playback-play:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* The bar is as wide as the window minus the sidebar. Less room: leave out what matters least. */
+@media (max-width: 1439px) {
+  .playback-tick-counter,
+  .playback-clock-end { display: none; }
+}
+
+@media (max-width: 1239px) {
+  .playback-long-label,
+  .playback-clock-ms { display: none; }
+}
+
+/* Fingers need more than a mouse does */
+@media (pointer: coarse) {
+  .playback-btn,
+  .playback-field,
+  .playback-day,
+  .playback-jump,
+  .playback-play { height: 32px; }
+
+  .playback-day button { width: 32px; }
+
+  .playback-controls .btn-icon { padding: 8px; }
+
+  .playback-slider { height: 24px; }
+  .playback-slider::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
 }
 
 .btn-primary {
@@ -777,14 +1215,6 @@ input:focus {
   box-shadow: 0 16px 64px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(38, 166, 154, 0.2);
   display: flex;
   flex-direction: column;
-}
-
-.time-display {
-  font-family: var(--font-mono);
-  font-size: 1.1rem;
-  color: var(--accent-green);
-  min-width: 250px;
-  text-align: center;
 }
 
 .status-badge {
