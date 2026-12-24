@@ -53,3 +53,12 @@ describe('a day without data', () => {
     expect(queryByText('Market Closed / No Data')).toBeNull();
   });
 });
+
+it('the slider starts at 08:30 even when the tape leads with a much earlier tick', () => {
+  usePlaybackStore.getState().reset();
+  const tick = (time: string) => ({ time, price: 1, volume: 1, symbol: 'NVDA', session: 'PRE' });
+  usePlaybackStore.getState().setBufferedTicks([tick('2026-12-23 09:05:00'), tick('2026-12-23 13:31:00'), tick('2026-12-23 14:10:00')] as any);
+  usePlaybackStore.getState().seekTickTime(Date.parse('2026-12-23T14:10:00Z'));
+  const { getByTestId } = render(<PlaybackBar totalRealized={0} totalUnrealized={0} isDbLoaded sessionTicker="NVDA" onResetToOpen={() => {}} minStepMinutes={1} />);
+  expect(Number((getByTestId('playback-time-slider') as HTMLInputElement).min)).toBe(Date.parse('2026-12-23T13:30:00Z'));
+});

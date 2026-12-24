@@ -3,7 +3,7 @@ import { Play, Pause, SkipForward, SkipBack, RotateCcw, ListFilter, ArrowRight }
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { formatDate } from '../lib/dateFormat';
-import { getTzForTicker, getTzLabel, getUtcTimeFromEt, stepTradingDay } from '../lib/timezones';
+import { SESSION_TAPE_START_ET, getTzForTicker, getTzLabel, getUtcTimeFromEt, stepTradingDay } from '../lib/timezones';
 
 interface PlaybackBarProps {
   totalRealized: number;
@@ -83,7 +83,7 @@ export function PlaybackBar({
     };
 
     const isUsEquity = tz === 'America/New_York';
-    const marketPreStartMs = (dateStr && isUsEquity) ? getMsForTimeStr(dateStr, '08:30') : null;
+    const marketPreStartMs = (dateStr && isUsEquity) ? getMsForTimeStr(dateStr, SESSION_TAPE_START_ET) : null;
     const marketCloseMs = (dateStr && isUsEquity) ? getMsForTimeStr(dateStr, '16:00') : null;
 
     let min: number | null = null;
@@ -97,10 +97,8 @@ export function PlaybackBar({
       min = isoToMs(masterData[0].time);
     }
 
-    if (bufferedTicks.length > 0) {
-      const firstTickMs = isoToMs(bufferedTicks[0].time);
-      if (min === null || firstTickMs < min) min = firstTickMs;
-    }
+    // An entry time before 08:30 moves the start back. The first tick does not: the tape leads with
+    // the last tick before its start, which for a quiet stock can be hours earlier.
     if (currentTime !== null) {
       if (min !== null) min = Math.min(min, currentTime);
       else min = currentTime;

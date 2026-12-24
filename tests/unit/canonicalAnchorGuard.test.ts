@@ -27,8 +27,13 @@ describe('canonical 09:10 ET anchor: the app default is 09:10', () => {
     expect(read('src/hooks/useSession.ts')).toMatch(/const \[entryTime, setEntryTime\] = useState\('09:10'\);/);
   });
 
-  it('the chart data fetch starts at 09:10 ET when no entry time is given', () => {
-    expect(read('src/hooks/useChartData.ts')).toContain("getUtcTimeFromEt(selectedDate, '09:10')");
+  it('ticks load from where the slider starts, for the session and for a symbol added later', () => {
+    // Not from the 09:10 anchor: the slider goes back to 08:30, and the ticket needs a price there.
+    expect(read('src/lib/timezones.ts')).toContain("SESSION_TAPE_START_ET = '08:30'");
+    for (const f of ['src/hooks/useChartData.ts', 'src/hooks/useMarketSimulator.ts', 'src/components/PlaybackBar.tsx']) {
+      expect(read(f)).toContain('SESSION_TAPE_START_ET');
+      expect(read(f)).not.toMatch(/getUtcTimeFromEt\([^)]*'09:10'\)/);
+    }
   });
 });
 

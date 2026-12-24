@@ -45,6 +45,13 @@ export function getEtUtcOffsetHours(dateStr: string): number {
   return offset;
 }
 
+/**
+ * Where a session's time slider begins (ET), and so where its ticks must begin too. Ticks used to
+ * start at 09:10, the default entry time: earlier on the slider the ticket had no price and the
+ * charts showed an estimated one.
+ */
+export const SESSION_TAPE_START_ET = '08:30';
+
 export function getUtcTimeFromEt(dateStr: string, etTimeStr: string): string {
   const offsetHours = getEtUtcOffsetHours(dateStr);
   const [hh, mm] = etTimeStr.split(':');

@@ -3,6 +3,7 @@ import { usePlaybackStore, mergeSortedTicks, ensureTickMs } from '../store/usePl
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { streamingClient } from '../lib/streamingClient';
 import { fetchSessionTicks } from '../lib/tickPaging';
+import { SESSION_TAPE_START_ET } from '../lib/timezones';
 import type { MarketTick, RawBar } from '../types';
 
 /** Bars per non-session symbol: one session day of 1-minute bars is <= 1440. */
@@ -73,7 +74,7 @@ export function useMarketSimulator(
     store.seekTickTime(targetMs);
     store.setIsLoadingTicks(true);
 
-    const queryStartEt = curEntry < '09:10' ? curEntry : '09:10';
+    const queryStartEt = curEntry < SESSION_TAPE_START_ET ? curEntry : SESSION_TAPE_START_ET;
     const tickStart = getUtcTimeFromEt(curDate, queryStartEt);
     const dayEnd = `${curDate} 23:59:59`;
 

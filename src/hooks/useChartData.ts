@@ -9,7 +9,7 @@ import { applyTickToCandles, getBucketTimestamp } from '../lib/candleSynthesizer
 import { buildCandleFromTickSlice } from '../lib/tickSynthesizer';
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
-import { getEtUtcOffsetHours, getUtcTimeFromEt, isRthBar, isRthTick, rthCloseMinutesEt } from '../lib/timezones';
+import { SESSION_TAPE_START_ET, getEtUtcOffsetHours, getUtcTimeFromEt, isRthBar, isRthTick, rthCloseMinutesEt } from '../lib/timezones';
 import type { MarketTick } from '../types';
 
 const EMPTY_TICKS: MarketTick[] = [];
@@ -187,7 +187,7 @@ export function useChartData({
 
     async function loadTicksForNewSymbol() {
       try {
-        const startTime = getUtcTimeFromEt(selectedDate, '09:10');
+        const startTime = getUtcTimeFromEt(selectedDate, SESSION_TAPE_START_ET);
         const endTime = `${selectedDate} 23:59:59`;
         const needTicks = !(existingTicks && existingTicks.length > 0);
         const [newTicks, bars] = await Promise.all([
