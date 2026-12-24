@@ -78,6 +78,38 @@ export const EARLY_CLOSE_DATES_ET: ReadonlySet<string> = new Set([
   '2028-07-03', '2028-11-24',
 ]);
 
+/**
+ * NYSE full-day holidays (market closed). 2026-2028 from NYSE Group's 2026-2028 holiday and
+ * early-closings calendar; 2024-2025 from the earlier calendars. Extend each year.
+ */
+export const NYSE_HOLIDAYS_ET: ReadonlySet<string> = new Set([
+  '2024-01-01', '2024-01-15', '2024-02-19', '2024-03-29', '2024-05-27', '2024-06-19', '2024-07-04', '2024-09-02', '2024-11-28', '2024-12-25',
+  '2025-01-01', '2025-01-09', '2025-01-20', '2025-02-17', '2025-04-18', '2025-05-26', '2025-06-19', '2025-07-04', '2025-09-01', '2025-11-27', '2025-12-25',
+  '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25', '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
+  '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31', '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24',
+  '2028-01-17', '2028-02-21', '2028-04-14', '2028-05-29', '2028-06-19', '2028-07-04', '2028-09-04', '2028-11-23', '2028-12-25',
+]);
+
+/** True for a weekday that is not an NYSE holiday ("YYYY-MM-DD"). */
+export function isNyseTradingDay(date: string): boolean {
+  const d = new Date(`${date}T12:00:00Z`);
+  if (isNaN(d.getTime())) return false;
+  const day = d.getUTCDay();
+  return day !== 0 && day !== 6 && !NYSE_HOLIDAYS_ET.has(date);
+}
+
+/** The NYSE trading day `step` days before (negative) or after (positive) `date`. */
+export function stepTradingDay(date: string, step: 1 | -1): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  if (isNaN(d.getTime())) return date;
+  for (let i = 0; i < 14; i++) {
+    d.setUTCDate(d.getUTCDate() + step);
+    const next = d.toISOString().slice(0, 10);
+    if (isNyseTradingDay(next)) return next;
+  }
+  return date;
+}
+
 /** Regular-hours close for an ET calendar date ("YYYY-MM-DD"), in minutes after ET midnight. */
 export function rthCloseMinutesEt(etDate: string | null | undefined): number {
   return etDate && EARLY_CLOSE_DATES_ET.has(etDate) ? 13 * 60 : 16 * 60;

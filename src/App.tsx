@@ -8,6 +8,7 @@ import { useWorkspace } from './hooks/useWorkspace';
 import { usePortfolio } from './hooks/usePortfolio';
 import { useDrawings } from './hooks/useDrawings';
 import { useTradeJournalSync } from './hooks/useTradeJournalSync';
+import { useAccountStore } from './store/useAccountStore';
 import { useMarketSimulator } from './hooks/useMarketSimulator';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
 
@@ -120,6 +121,17 @@ export default function App() {
 
   // Finished practice trades are saved per session date.
   useTradeJournalSync(selectedDate);
+
+  // Previous / next day: a new day starts a fresh simulated account (finished trades are already
+  // in the journal). An open practice trade would be dropped, so that asks first.
+  const handleChangeDay = React.useCallback((date: string) => {
+    const open = useAccountStore.getState().state.positions.filter((p) => p.state !== 'CLOSED').length;
+    if (open > 0 && !window.confirm(`You have ${open} open practice trade${open > 1 ? 's' : ''}. Moving to ${date} starts a fresh account and the open trade is not saved. Move anyway?`)) {
+      return;
+    }
+    useAccountStore.getState().reset();
+    setSelectedDate(date);
+  }, [setSelectedDate]);
 
   const { handleResetToOpen } = useMarketSimulator(
     isSessionStarted,
@@ -258,6 +270,8 @@ export default function App() {
           onToggleTape={() => setIsTapeOpen(!isTapeOpen)}
           onNextSymbol={handleNextSymbol}
           nextSymbol={nextSymbol}
+          selectedDate={selectedDate}
+          onChangeDate={handleChangeDay}
         />
         {/* Hidden while the tape is open: this button floats over the right-hand edge at z-index 4000,
             and the tape panel's header — including its close button — occupies exactly that corner at

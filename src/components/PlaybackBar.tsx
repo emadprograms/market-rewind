@@ -3,7 +3,7 @@ import { Play, Pause, SkipForward, SkipBack, RotateCcw, ListFilter, ArrowRight }
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { formatDate } from '../lib/dateFormat';
-import { getTzForTicker, getTzLabel, getUtcTimeFromEt } from '../lib/timezones';
+import { getTzForTicker, getTzLabel, getUtcTimeFromEt, stepTradingDay } from '../lib/timezones';
 
 interface PlaybackBarProps {
   totalRealized: number;
@@ -16,6 +16,9 @@ interface PlaybackBarProps {
   onToggleTape?: () => void;
   onNextSymbol?: () => void;
   nextSymbol?: string;
+  /** The replayed date, and a way to move to another trading day. */
+  selectedDate?: string;
+  onChangeDate?: (date: string) => void;
 }
 
 /** Built once: `Number#toLocaleString(undefined, opts)` constructs a NumberFormat per call. */
@@ -32,6 +35,8 @@ export function PlaybackBar({
   onToggleTape,
   onNextSymbol,
   nextSymbol,
+  selectedDate,
+  onChangeDate,
 }: PlaybackBarProps) {
   const currentTime = usePlaybackStore((state) => state.currentTime);
   const isPaused = usePlaybackStore((state) => state.isPaused);
@@ -507,6 +512,11 @@ export function PlaybackBar({
           </select>
         </div>
 
+        {/* Previous / next trading day */}
+        {onChangeDate && selectedDate && (
+          <DayButtons selectedDate={selectedDate} onChangeDate={onChangeDate} />
+        )}
+
         {/* Next Symbol Button */}
         {onNextSymbol && (
           <button
@@ -803,5 +813,35 @@ function PauseAtLevelsToggle() {
     >
       PAUSE AT LEVELS
     </button>
+  );
+}
+
+/** Move to the previous or next NYSE trading day (weekends and market holidays are skipped). */
+function DayButtons({ selectedDate, onChangeDate }: { selectedDate: string; onChangeDate: (date: string) => void }) {
+  const prev = stepTradingDay(selectedDate, -1);
+  const next = stepTradingDay(selectedDate, 1);
+  const style: React.CSSProperties = {
+    padding: '4px 8px',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    color: '#d1d4dc',
+    border: '1px solid #2a2e39',
+    borderRadius: '4px',
+    fontSize: '11px',
+    fontFamily: 'JetBrains Mono, monospace',
+    fontWeight: 600,
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+    flexShrink: 0,
+  };
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: '4px' }}>
+      <button type="button" data-testid="prev-day-btn" onClick={() => onChangeDate(prev)} title={`Previous trading day: ${prev}`} aria-label={`Previous trading day ${prev}`} style={style}>
+        ◀ DAY
+      </button>
+      <span data-testid="replay-date" style={{ fontSize: '11px', color: 'var(--text-secondary)', fontFamily: 'JetBrains Mono, monospace' }}>{selectedDate}</span>
+      <button type="button" data-testid="next-day-btn" onClick={() => onChangeDate(next)} title={`Next trading day: ${next}`} aria-label={`Next trading day ${next}`} style={style}>
+        DAY ▶
+      </button>
+    </div>
   );
 }
