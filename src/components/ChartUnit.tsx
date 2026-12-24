@@ -10,6 +10,7 @@ import { DrawingStatus } from './DrawingStatus';
 import { LevelLabelBar } from './LevelLabelBar';
 import { useDayLevels } from '../hooks/chart/useDayLevels';
 import { useLevelCloseAlert } from '../hooks/chart/useLevelCloseAlert';
+import type { TradeKeyAction } from '../hooks/useKeyboardShortcuts';
 import type { DrawingSelection } from '../hooks/chart/useChartDrawings';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import type { ChartUnitProps, TickerDrawings } from '../types';
@@ -82,6 +83,15 @@ export default function ChartUnit({
   }, [id, onSelect]);
 
 
+  // Trade hotkeys are wired after the trade manager exists (below); this ref bridges the order.
+  const tradeKeyRef = useRef<(action: TradeKeyAction) => void>(() => {});
+  const [tradeMessage, setTradeMessage] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!tradeMessage) return;
+    const t = setTimeout(() => setTradeMessage(null), 4000);
+    return () => clearTimeout(t);
+  }, [tradeMessage]);
+
   // 2. Keyboard & Drawing state
   const keyboard = useKeyboardShortcuts({ 
     chartContainerRef: cardRef, 
@@ -93,6 +103,7 @@ export default function ChartUnit({
     tickers,
     setTicker: handleTickerUpdate,
     onToggleMaximize,
+    onTradeKey: (action) => tradeKeyRef.current(action),
   });
 
   // 2b. The ray or box being named (after you place one, or click one)
@@ -170,6 +181,14 @@ export default function ChartUnit({
     tradePluginRef: chart.tradePluginRef,
     ticker: data.ticker,
   });
+
+  tradeKeyRef.current = (action: TradeKeyAction) => {
+    if (action === 'breakeven') { setTradeMessage(trade.moveStopsToBreakeven().message); return; }
+    if (action === 'closeAll') { setTradeMessage(trade.closeAllPositions().message); return; }
+    const type = action === 'buy' || action === 'buyHalf' ? 'long' : 'short';
+    const result = trade.placeOrderSized(type, action === 'buyHalf' || action === 'sellHalf' ? 0.5 : 1);
+    setTradeMessage(result.ok ? `${type === 'long' ? 'Buy' : 'Sell'} ${result.size} ${trade.symbol} at market sent.` : result.error);
+  };
 
   // Sync PnL to App with equality guard
   const lastPnLRef = useRef({ r: 0, u: 0 });
@@ -253,6 +272,7 @@ export default function ChartUnit({
           activeTrade={trade.activeTrade}
           currentPrice={currentPrice}
           tradeBadgeRef={tradeBadgeRef}
+          onBreakeven={() => setTradeMessage(trade.moveStopsToBreakeven().message)}
           onCloseTrade={() => {
             // Closes are engine commands addressed by POSITION id. There is no local
             // `setActiveTrade(null)` escape hatch any more: a badge cannot erase economic state.
@@ -284,6 +304,12 @@ export default function ChartUnit({
           >
             Paused: {data.timeframe} candle closed {levelAlert.hit.direction} {levelAlert.hit.label ? `${levelAlert.hit.label} ` : 'level '}
             {levelAlert.hit.price.toFixed(2)} (close {levelAlert.hit.close.toFixed(2)})
+          </div>
+        )}
+
+        {tradeMessage && (
+          <div data-testid="trade-hotkey-message" style={{ position: 'absolute', bottom: 40, left: '50%', transform: 'translateX(-50%)', background: 'rgba(20,20,20,0.92)', color: '#e0e0e0', border: '1px solid #444', padding: '4px 10px', borderRadius: 4, fontSize: 11, zIndex: 11, pointerEvents: 'none' }}>
+            {tradeMessage}
           </div>
         )}
 

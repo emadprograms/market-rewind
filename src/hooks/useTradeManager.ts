@@ -219,6 +219,78 @@ export function useTradeManager({
     [symbol, onAccountChange],
   );
 
+  /**
+   * Hotkeys: a market order at the chart's size or half of it (rounded down to the size step,
+   * never below the minimum).
+   */
+  const placeOrderSized = useCallback(
+    (type: TradeType, fraction: 1 | 0.5) => {
+      let size = tradeSize;
+      if (fraction !== 1) {
+        let inc = 1;
+        let min = 1;
+        try {
+          const rules = rulesFor ? rulesFor(symbol) : null;
+          if (rules) { inc = rules.sizeIncrement; min = rules.minSize; }
+        } catch { /* untradeable: openPosition refuses it with its own message */ }
+        size = Math.max(min, Math.floor((tradeSize * fraction) / inc + 1e-9) * inc);
+        size = Math.round(size * 1e6) / 1e6;
+      }
+      const result = useAccountStore.getState().openPosition({ symbol, side: type === 'long' ? 'BUY' : 'SELL', type: 'MARKET', size });
+      setLastError(result.error);
+      if (result.ok) onAccountChange?.();
+      return { ...result, size };
+    },
+    [symbol, tradeSize, rulesFor, onAccountChange],
+  );
+
+  /**
+   * Stop to breakeven, like the terminal: moves the stop loss of this chart's open positions (or one
+   * position) to its entry price. Only once the price the stop is hit on (bid for a buy, ask for a
+   * sell) is past the entry; a stop already at the entry or better is left alone. The take profit stays.
+   */
+  const moveStopsToBreakeven = useCallback(
+    (positionId?: string): { moved: number; message: string } => {
+      const live = useAccountStore.getState().state;
+      const open = live.positions.filter(
+        (p) => p.symbol.toUpperCase() === symbol && p.state === 'OPEN' && p.openSize > 0 && (!positionId || p.positionId === positionId),
+      );
+      if (open.length === 0) return { moved: 0, message: 'No open position to move to breakeven.' };
+      const quote = live.lastQuoteBySymbol?.[symbol];
+      let moved = 0;
+      let notYet = 0;
+      let already = 0;
+      for (const p of open) {
+        const isLong = p.direction === 'LONG';
+        const hitPrice = quote ? (isLong ? quote.bid : quote.ask) : null;
+        if (hitPrice === null || (isLong ? hitPrice <= p.entryPrice : hitPrice >= p.entryPrice)) { notYet++; continue; }
+        const sl = p.slOrderId ? live.orders.find((o) => o.orderId === p.slOrderId) : undefined;
+        if (sl && sl.level !== null && (isLong ? sl.level >= p.entryPrice : sl.level <= p.entryPrice)) { already++; continue; }
+        useAccountStore.getState().protect(p.positionId, { stopLoss: p.entryPrice });
+        moved++;
+      }
+      if (moved > 0) onAccountChange?.();
+      const parts: string[] = [];
+      if (moved > 0) parts.push(`Stop moved to entry on ${moved} position${moved > 1 ? 's' : ''}.`);
+      if (notYet > 0) parts.push(`Price isn't past the entry yet on ${notYet}, so its stop stays.`);
+      if (already > 0) parts.push(`${already} already had its stop at the entry or better.`);
+      return { moved, message: parts.join(' ') };
+    },
+    [symbol, onAccountChange],
+  );
+
+  /** Close every open practice position, on every stock. */
+  const closeAllPositions = useCallback((): { closed: number; message: string } => {
+    const open = useAccountStore.getState().state.positions.filter((p) => p.state === 'OPEN' && p.openSize > 0);
+    if (open.length === 0) return { closed: 0, message: 'No open positions to close.' };
+    let closed = 0;
+    for (const p of open) {
+      if (useAccountStore.getState().closePosition(p.positionId).ok) closed++;
+    }
+    if (closed > 0) onAccountChange?.();
+    return { closed, message: `Closing ${closed} position${closed === 1 ? '' : 's'}.` };
+  }, [onAccountChange]);
+
   /** Drag-to-amend: route a moved stop or target through an engine amendment. */
   const amendProtection = useCallback(
     (kind: 'sl' | 'tp', level: number) => {
@@ -255,6 +327,9 @@ export function useTradeManager({
     setDragTarget,
     tradeBadgeRef,
     placeOrder,
+    placeOrderSized,
+    moveStopsToBreakeven,
+    closeAllPositions,
     // new, identity-addressed surface
     openPositions,
     closePosition,

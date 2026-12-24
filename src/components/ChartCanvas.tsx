@@ -20,6 +20,7 @@ interface ChartCanvasProps {
   markers?: ChartMarker[];
   onRegisterBadge?: (id: string, ref: React.RefObject<HTMLDivElement | null>) => void;
   onCloseTrade?: (id?: string) => void;
+  onBreakeven?: () => void;
   onDragMarker?: (id: string, y: number) => void;
   onDropMarker?: (id: string) => void;
   onHoverMarker?: (id: string | null) => void;
@@ -42,6 +43,7 @@ export function ChartCanvas({
   markers = [],
   onRegisterBadge,
   onCloseTrade,
+  onBreakeven,
   onDragMarker,
   onDropMarker,
   onHoverMarker,
@@ -92,6 +94,7 @@ export function ChartCanvas({
           currentPrice={currentPrice}
           tradeBadgeRef={tradeBadgeRef}
           onClose={onCloseTrade ? () => onCloseTrade() : undefined}
+          onBreakeven={onBreakeven}
         />
       )}
     </div>

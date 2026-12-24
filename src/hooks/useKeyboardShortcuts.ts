@@ -13,6 +13,25 @@ interface UseKeyboardShortcutsParams {
   tickers?: string[];
   setTicker?: (ticker: string) => void;
   onToggleMaximize?: () => void;
+  /** Trade hotkeys (selected chart only): Alt+Q buy, Alt+W buy half, Alt+A sell, Alt+S sell half,
+   *  Alt+B stop to breakeven, Alt+Shift+F close all. */
+  onTradeKey?: (action: TradeKeyAction) => void;
+}
+
+export type TradeKeyAction = 'buy' | 'buyHalf' | 'sell' | 'sellHalf' | 'breakeven' | 'closeAll';
+
+/** The trade action for an Alt chord, by the key's position (works with Option on a Mac). */
+export function tradeKeyFor(e: Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'code'>): TradeKeyAction | null {
+  if (!e.altKey || e.ctrlKey || e.metaKey) return null;
+  if (e.shiftKey) return e.code === 'KeyF' ? 'closeAll' : null;
+  switch (e.code) {
+    case 'KeyQ': return 'buy';
+    case 'KeyW': return 'buyHalf';
+    case 'KeyA': return 'sell';
+    case 'KeyS': return 'sellHalf';
+    case 'KeyB': return 'breakeven';
+    default: return null;
+  }
 }
 
 export function useKeyboardShortcuts({
@@ -25,6 +44,7 @@ export function useKeyboardShortcuts({
   tickers = [],
   setTicker,
   onToggleMaximize,
+  onTradeKey,
 }: UseKeyboardShortcutsParams) {
   const [isDrawingMode, setIsDrawingMode] = useState(false);
   const [drawType, setDrawType] = useState<DrawType>('ray');
@@ -47,6 +67,9 @@ export function useKeyboardShortcuts({
     }
   }, [keyboardAction.active]);
 
+  const onTradeKeyRef = useRef(onTradeKey);
+  onTradeKeyRef.current = onTradeKey;
+
   const currentTickerRef = useRef(ticker);
   const tickersRef = useRef(tickers);
   const setTickerRef = useRef(setTicker);
@@ -66,6 +89,16 @@ export function useKeyboardShortcuts({
       if (!isHovered && !isSelected && !keyboardActionRef.current.active) return;
 
       if (e.altKey || e.ctrlKey) {
+        // Trade hotkeys act only on the selected chart, so two charts never both send an order.
+        const tradeAction = tradeKeyFor(e);
+        if (tradeAction) {
+          if (isSelected && onTradeKeyRef.current) {
+            e.preventDefault();
+            onTradeKeyRef.current(tradeAction);
+          }
+          return;
+        }
+
         if (e.altKey && e.key === 'Enter') {
           e.preventDefault();
           if (onToggleMaximize) {
