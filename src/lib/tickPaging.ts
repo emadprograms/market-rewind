@@ -1,5 +1,6 @@
 import type { MarketTick } from '../types';
 import { streamingClient } from './streamingClient';
+import { isoToMs } from '../store/usePlaybackStore';
 
 /** Server-side clamp on one /api/ticks response (MAX_TICK_LIMIT in tick_lake_reader.py). */
 export const TICK_PAGE_SIZE = 100000;
@@ -49,4 +50,34 @@ export async function fetchAllTicks(
     }
   }
   return pages.length === 1 ? pages[0] : pages.flat();
+}
+
+/**
+ * A session's tape: every tick from `startTime`, led by the last one before it.
+ *
+ * The first tick rarely lands exactly on the start (NVDA on 2026-12-23: 09:10:00.545), so a tape cut
+ * at the start holds no price for the moment the replay opens on. The order ticket then showed no
+ * Bid/Ask, and the charts filled in an invented ask, until the replay moved. The tick before the
+ * start is the market as it stood at that moment.
+ */
+export async function fetchSessionTicks(
+  symbol: string,
+  options: { startTime: string; endTime: string; signal?: AbortSignal }
+): Promise<MarketTick[]> {
+  const [ticks, before] = await Promise.all([
+    fetchAllTicks(symbol, options),
+    streamingClient
+      .getTicks(symbol, {
+        startTime: `${options.startTime.slice(0, 10)} 00:00:00`,
+        endTime: options.startTime,
+        limit: 1,
+        direction: 'desc',
+        signal: options.signal,
+      })
+      .catch(() => [] as MarketTick[]), // only the opening price is lost, not the tape
+  ]);
+  if (ticks.length === 0) return ticks; // no tape: one early tick must not make the day look open
+  const startMs = isoToMs(options.startTime);
+  const last = (before || []).filter((t) => isoToMs(t.time) < startMs).pop();
+  return last ? [last, ...ticks] : ticks;
 }

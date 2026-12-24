@@ -443,7 +443,11 @@ export class StreamingClient {
       endTime?: string;
       limit?: number;
       session?: string;
+      /** 'desc' picks the latest `limit` bars of the range (still returned oldest first). */
+      direction?: 'asc' | 'desc';
       signal?: AbortSignal;
+      /** Throw on a timeout or failed request instead of returning [], so "failed" is not read as "no data". */
+      throwOnError?: boolean;
     } = {}
   ): Promise<RawBar[]> {
     const sym = symbol.toUpperCase();
@@ -481,6 +485,7 @@ export class StreamingClient {
     }
     if (options.startTime) params.append('start', options.startTime);
     if (options.endTime) params.append('end', options.endTime);
+    if (options.direction) params.append('direction', options.direction);
 
     let rawList: any[] = [];
     const timeoutSignal = AbortSignal.timeout(15000);
@@ -507,6 +512,7 @@ export class StreamingClient {
       } catch (e: any) {
         const isAborted = e?.name === 'AbortError' || options.signal?.aborted;
         const isTimeout = e?.name === 'TimeoutError' || timeoutSignal.aborted;
+        if (isTimeout && !options.signal?.aborted && options.throwOnError) throw e;
         if (isAborted || isTimeout) {
           return [];
         }
@@ -545,11 +551,14 @@ export class StreamingClient {
               throw new Error(`Streaming fallback error: ${data.error}`);
             }
             rawList = Array.isArray(data) ? data : (data.candles || []);
+          } else if (options.throwOnError) {
+            throw new Error(`HTTP ${streamRes.status}: Failed to fetch from ${fallbackEndpoint}`);
           }
         } catch (err2: any) {
           if (err2?.name !== 'AbortError') {
             console.warn(`Failed to fetch candles from fallback ${fallbackEndpoint} for ${symbol}:`, err2);
           }
+          if (options.throwOnError && !options.signal?.aborted) throw err2;
         }
       }
     }

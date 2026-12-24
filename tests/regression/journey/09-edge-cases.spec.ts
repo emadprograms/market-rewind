@@ -19,9 +19,9 @@ import {
   pressPlay,
   pressPause,
   setSpeed,
-  buyButton,
-  sellButton,
   tradeBadge,
+  openTrade,
+  closeTrade,
   collectPageErrors,
 } from '../mocks/replayJourney';
 
@@ -116,8 +116,7 @@ test.describe('JOURNEY 09 — Edge cases & resilience', () => {
     await pressPause(page);
 
     // 3. Place a buy order.
-    await buyButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toBeVisible();
+    await openTrade(page, 0, 'buy');
 
     // 4. Let it play again so the live PnL reflects the move.
     await pressPlay(page);
@@ -126,8 +125,7 @@ test.describe('JOURNEY 09 — Edge cases & resilience', () => {
     await expect(tradeBadge(page, 0)).toBeVisible();
 
     // 5. Close the position.
-    await sellButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toHaveCount(0);
+    await closeTrade(page);
 
     // No uncaught errors anywhere in the journey.
     expect(pageErrors).toEqual([]);

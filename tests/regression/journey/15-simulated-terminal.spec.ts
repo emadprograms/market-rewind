@@ -105,7 +105,7 @@ test.describe('JOURNEY 15 — the simulated trading terminal', () => {
 
     await expect(page.getByTestId('unsupported-instrument')).toHaveCount(0);
     await expect(page.getByTestId('ticket-bid')).not.toHaveText('—');
-    await expect(page.getByLabel(/Quantity/)).toHaveValue(1);
+    await expect(page.getByLabel(/Quantity/)).toHaveValue('1');
 
     await page.getByRole('radio', { name: 'Limit' }).click();
     await expect(page.getByText(/0\.01 steps/)).toBeVisible();

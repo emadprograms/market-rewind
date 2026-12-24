@@ -133,19 +133,15 @@ test.describe('TEST-07: Chart Timeline, Session Shading & Replay Opening Price I
     await expect(opt1D).toBeVisible();
     await opt1D.click();
 
-    // Verify 1D candles are loaded
-    await expect(card).toHaveAttribute('data-bars-count', /^[1-9]\d*$/, { timeout: 15000 });
+    // Wait for the daily bars themselves: the 5m bars are still there for a moment after the click,
+    // and reading those made this test pass without looking at a daily candle.
+    await expect(card).toHaveAttribute('data-last-bar-time', / 12:00:00$/, { timeout: 15000 });
+    await expect(card).toHaveAttribute('data-bars-count', /^\d{3,}$/, { timeout: 15000 });
 
-    const barData = await card.evaluate((el: HTMLElement) => ({
-      barsCount: parseInt(el.getAttribute('data-bars-count') || '0', 10),
-      lastBarTime: el.getAttribute('data-last-bar-time'),
-    }));
-
-    // The last daily bar must represent 2026-10-07, NOT 2026-10-06
-    if (barData.lastBarTime) {
-      expect(barData.lastBarTime).toContain('2026-10-07');
-      expect(barData.lastBarTime).not.toContain('2026-10-06');
-    }
+    // At 09:30:00.000 the first regular-hours tick has not happened yet, so the day has no candle.
+    // One step past the open it must appear, dated 2026-10-07 and NOT 2026-10-06.
+    await page.getByTestId('step-forward-btn').click();
+    await expect(card).toHaveAttribute('data-last-bar-time', /^2026-10-07/);
 
     expect(pageErrors).toEqual([]);
   });

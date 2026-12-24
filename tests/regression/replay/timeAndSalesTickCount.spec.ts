@@ -82,7 +82,7 @@ test.describe('Time and Sales Tick Count & Tape Density', () => {
     await playBtn.click();
     await page.waitForTimeout(1500);
 
-    const pauseBtn = page.getByRole('button', { name: /PAUSE/i });
+    const pauseBtn = page.getByRole('button', { name: /^PAUSE$/ });
     await pauseBtn.click();
 
     // Check active tick after 1.5 seconds of playback

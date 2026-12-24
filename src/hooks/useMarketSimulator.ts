@@ -2,7 +2,7 @@ import { useEffect, useCallback, useRef } from 'react';
 import { usePlaybackStore, mergeSortedTicks, ensureTickMs } from '../store/usePlaybackStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { streamingClient } from '../lib/streamingClient';
-import { fetchAllTicks } from '../lib/tickPaging';
+import { fetchSessionTicks } from '../lib/tickPaging';
 import type { MarketTick, RawBar } from '../types';
 
 /** Bars per non-session symbol: one session day of 1-minute bars is <= 1440. */
@@ -108,7 +108,7 @@ export function useMarketSimulator(
         ),
         Promise.all(
           activeSymbols.map((sym) =>
-            fetchAllTicks(sym, { startTime: tickStart, endTime: dayEnd })
+            fetchSessionTicks(sym, { startTime: tickStart, endTime: dayEnd })
               .then((ticks) => ({ sym, ticks: ticks || [], failed: false }))
               .catch((e) => {
                 console.warn(`[session] tick tape for ${sym} failed to load:`, e);

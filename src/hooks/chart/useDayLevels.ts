@@ -19,6 +19,16 @@ export interface DayLevels {
 const LINE_COLOR = '#9e9e9e';
 const OPEN_COLOR = '#ab47bc';
 
+/** Days to look back for the previous trading day: enough for any holiday stretch. */
+const LOOKBACK_DAYS = 14;
+
+/** `date` ("YYYY-MM-DD") moved back by `days` calendar days. */
+function daysBefore(date: string, days: number): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
 /** The last daily (regular-hours) bar dated before `date`. */
 export function previousDailyBar(bars: RawBar[] | null | undefined, date: string): RawBar | null {
   if (!bars) return null;
@@ -55,13 +65,22 @@ export function useDayLevels({
   const [levels, setLevels] = useState<DayLevels | null>(null);
   const sym = ticker.toUpperCase();
 
-  // Yesterday's daily candle, once per stock and date.
+  // Yesterday's daily candle, once per stock and date. The start date matters: without it the
+  // backend aggregates the stock's whole history (about 4s per chart on the real lake), and the
+  // queue that builds up made the 1D chart's own request time out. 'desc' keeps the latest days.
   useEffect(() => {
     setLevels(null);
     if (!sym || !selectedDate) return;
     const ctrl = new AbortController();
     streamingClient
-      .getCandles(sym, { timeframe: '1D', endTime: `${selectedDate} 00:00:00`, limit: 5, signal: ctrl.signal })
+      .getCandles(sym, {
+        timeframe: '1D',
+        startTime: `${daysBefore(selectedDate, LOOKBACK_DAYS)} 00:00:00`,
+        endTime: `${selectedDate} 00:00:00`,
+        limit: 5,
+        direction: 'desc',
+        signal: ctrl.signal,
+      })
       .then((bars) => {
         if (ctrl.signal.aborted) return;
         const prev = previousDailyBar(bars, selectedDate);

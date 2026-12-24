@@ -282,30 +282,56 @@ export default function ChartUnit({
           theme={theme}
         />
         
-        {selectedDrawing && selectedItem && (
-          <LevelLabelBar
-            kind={selectedDrawing.type}
-            label={(selectedItem as any).label}
-            onPick={setSelectedLabel}
-            onClose={() => setSelectedDrawing(null)}
-          />
-        )}
+        {/* Naming bar and messages, stacked below the BUY / SELL row so none of them overlap. */}
+        <div style={{
+          position: 'absolute', top: 42, left: 8, right: 8, zIndex: 12, pointerEvents: 'none',
+          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
+        }}>
+          {selectedDrawing && selectedItem && (
+            <LevelLabelBar
+              kind={selectedDrawing.type}
+              label={(selectedItem as any).label}
+              onPick={setSelectedLabel}
+              onClose={() => setSelectedDrawing(null)}
+            />
+          )}
 
-        {levelAlert.hit && (
-          <div
-            data-testid="level-close-banner"
-            onClick={(e) => { e.stopPropagation(); levelAlert.dismiss(); }}
-            style={{
-              position: 'absolute', top: 40, left: '50%', transform: 'translateX(-50%)',
-              background: 'rgba(255,152,0,0.95)', color: '#000', padding: '4px 12px',
-              borderRadius: 4, fontSize: 12, fontWeight: 700, zIndex: 11, cursor: 'pointer',
-            }}
-            title="Click to hide"
-          >
-            Paused: {data.timeframe} candle closed {levelAlert.hit.direction} {levelAlert.hit.label ? `${levelAlert.hit.label} ` : 'level '}
-            {levelAlert.hit.price.toFixed(2)} (close {levelAlert.hit.close.toFixed(2)})
-          </div>
-        )}
+          {levelAlert.hit && (
+            <div
+              data-testid="level-close-banner"
+              onClick={(e) => { e.stopPropagation(); levelAlert.dismiss(); }}
+              style={{
+                background: 'rgba(255,152,0,0.95)', color: '#000', padding: '4px 12px',
+                borderRadius: 4, fontSize: 12, fontWeight: 700, cursor: 'pointer', pointerEvents: 'auto',
+              }}
+              title="Click to hide"
+            >
+              Paused: {data.timeframe} candle closed {levelAlert.hit.direction} {levelAlert.hit.label ? `${levelAlert.hit.label} ` : 'level '}
+              {levelAlert.hit.price.toFixed(2)} (close {levelAlert.hit.close.toFixed(2)})
+            </div>
+          )}
+
+          {data.loadFailed && (
+            <div
+              data-testid="chart-load-error"
+              role="alert"
+              style={{
+                display: 'flex', alignItems: 'center', gap: 8, pointerEvents: 'auto',
+                background: 'rgba(20,20,20,0.92)', color: '#ffa726', border: '1px solid rgba(255,167,38,0.5)',
+                padding: '4px 10px', borderRadius: 4, fontSize: 12,
+              }}
+            >
+              Could not load {data.ticker} {data.timeframe} candles.
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); data.retryLoad(); }}
+                style={{ background: '#ffa726', color: '#000', border: 'none', borderRadius: 4, padding: '2px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+              >
+                Try again
+              </button>
+            </div>
+          )}
+        </div>
 
         {tradeMessage && (
           <div data-testid="trade-hotkey-message" style={{ position: 'absolute', bottom: 40, left: '50%', transform: 'translateX(-50%)', background: 'rgba(20,20,20,0.92)', color: '#e0e0e0', border: '1px solid #444', padding: '4px 10px', borderRadius: 4, fontSize: 11, zIndex: 11, pointerEvents: 'none' }}>

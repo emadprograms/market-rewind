@@ -122,6 +122,26 @@ describe('LevelLabelBar', () => {
     expect(onPick).toHaveBeenLastCalledWith('Abort');
   });
 
+  it('lets shortcuts through and gives focus back after naming', () => {
+    const onKey = vi.fn();
+    window.addEventListener('keydown', onKey);
+    const { getByTestId } = render(<LevelLabelBar kind="rays" onPick={vi.fn()} onClose={vi.fn()} />);
+    const op = getByTestId('level-label-OP');
+    op.focus();
+    fireEvent.click(op);
+    expect(document.activeElement).toBe(document.body);
+    op.focus();
+    fireEvent.keyDown(op, { key: 'Escape' });
+    expect(onKey).toHaveBeenCalledTimes(1);
+
+    const custom = getByTestId('level-label-custom');
+    custom.focus();
+    fireEvent.change(custom, { target: { value: 'Abort' } });
+    fireEvent.submit(custom.closest('form')!);
+    expect(document.activeElement).toBe(document.body);
+    window.removeEventListener('keydown', onKey);
+  });
+
   it('offers to remove a name only when the level has one', () => {
     const onPick = vi.fn();
     const { queryByTestId, rerender } = render(<LevelLabelBar kind="rays" onPick={onPick} onClose={vi.fn()} />);

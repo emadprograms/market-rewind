@@ -12,9 +12,10 @@ import { test, expect } from '@playwright/test';
 import {
   beginReplay,
   buyButton,
-  sellButton,
   setTradeSize,
   tradeBadge,
+  openTrade,
+  closeTrade,
   readBadgePnL,
   readPlaybackPnL,
   pressPlay,
@@ -32,8 +33,7 @@ test.describe('JOURNEY 08 — Live trading updates during playback', () => {
 
     // Open a long at the anchor.
     await setTradeSize(page, 0, 10);
-    await buyButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toBeVisible();
+    await openTrade(page, 0, 'buy');
 
     const badgePnlBefore = await readBadgePnL(page, 0);
     const barBefore = await readPlaybackPnL(page);
@@ -64,8 +64,7 @@ test.describe('JOURNEY 08 — Live trading updates during playback', () => {
     await beginReplay(page, { ticker: 'SPY', date: TARGET });
 
     await setTradeSize(page, 0, 10);
-    await buyButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toBeVisible();
+    await openTrade(page, 0, 'buy');
 
     // Move the market.
     await setSpeed(page, '100');
@@ -78,8 +77,7 @@ test.describe('JOURNEY 08 — Live trading updates during playback', () => {
     expect(Math.abs(openUnrealized)).toBeGreaterThan(0);
 
     // Close it all.
-    await sellButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toHaveCount(0);
+    await closeTrade(page);
     await page.waitForTimeout(200);
 
     const closed = await readPlaybackPnL(page);
@@ -95,8 +93,7 @@ test.describe('JOURNEY 08 — Live trading updates during playback', () => {
     await beginReplay(page, { ticker: 'AAPL', date: TARGET });
 
     await setTradeSize(page, 0, 5);
-    await sellButton(page, 0).click(); // short
-    await expect(tradeBadge(page, 0)).toBeVisible();
+    await openTrade(page, 0, 'sell');
 
     const before = await readBadgePnL(page, 0);
     await setSpeed(page, '100');
@@ -136,8 +133,7 @@ test.describe('JOURNEY 08 — Live trading updates during playback', () => {
     await beginReplay(page, { ticker: 'SPY', date: TARGET });
 
     await setTradeSize(page, 0, 3);
-    await buyButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toBeVisible();
+    await openTrade(page, 0, 'buy');
 
     await setSpeed(page, '50');
     await pressPlay(page);

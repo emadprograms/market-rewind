@@ -19,6 +19,7 @@ import {
   utcToEtClock,
   utcToEtDate,
   collectPageErrors,
+  setStepToTick,
 } from '../mocks/replayJourney';
 
 const TARGET = '2026-09-25';

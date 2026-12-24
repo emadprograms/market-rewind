@@ -76,7 +76,8 @@ describe('Data Integrity Defect Replication (market-rewind-diagnosis-and-plan.md
   it('DIAG 10: new symbol tick completion while playing must refresh the paused snapshot buffer', async () => {
     vi.mocked(streamingClient.getCandles).mockResolvedValue(bars(100));
     let resolveTicks: any;
-    vi.mocked(streamingClient.getTicks).mockImplementation(() => new Promise((resolve) => {
+    // Hold the tape itself; the one-tick request for the opening price ('desc') finds nothing.
+    vi.mocked(streamingClient.getTicks).mockImplementation((_s, o) => o?.direction === 'desc' ? Promise.resolve([]) : new Promise((resolve) => {
       resolveTicks = resolve;
     }));
 

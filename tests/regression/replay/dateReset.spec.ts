@@ -23,7 +23,7 @@ test.describe('TEST-01: Playwright Date Reset Isolation', () => {
     expect(timeText).not.toContain('24');
 
     // Click PLAY
-    const playBtn = page.getByRole('button', { name: /PLAY|PAUSE/i });
+    const playBtn = page.getByRole('button', { name: /^(PLAY|PAUSE)$/ });
     if (await playBtn.isEnabled()) {
       await playBtn.click();
       await page.waitForTimeout(1000);

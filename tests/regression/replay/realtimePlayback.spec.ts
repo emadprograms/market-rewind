@@ -23,13 +23,13 @@ test.describe('TEST-06: Real-Time Playback Clock & Tick Timing', () => {
     await playBtn.click();
 
     // Should switch to PAUSE immediately
-    await expect(page.getByRole('button', { name: /PAUSE/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^PAUSE$/ })).toBeVisible();
 
     // Let playback run for 2.5 seconds
     await page.waitForTimeout(2500);
 
     // Pause playback
-    const pauseBtn = page.getByRole('button', { name: /PAUSE/i });
+    const pauseBtn = page.getByRole('button', { name: /^PAUSE$/ });
     await pauseBtn.click();
     const elapsedWallSec = (Date.now() - startWallTime) / 1000;
 
@@ -66,7 +66,7 @@ test.describe('TEST-06: Real-Time Playback Clock & Tick Timing', () => {
     // Wait 1.5 seconds in real time -> at 10x, ~15 seconds of market time should advance
     await page.waitForTimeout(1500);
 
-    const pauseBtn = page.getByRole('button', { name: /PAUSE/i });
+    const pauseBtn = page.getByRole('button', { name: /^PAUSE$/ });
     await pauseBtn.click();
 
     const finalTimeStr = await timeDisplay.innerText();
@@ -91,12 +91,12 @@ test.describe('TEST-06: Real-Time Playback Clock & Tick Timing', () => {
 
     const playBtn = page.getByRole('button', { name: /PLAY/i });
     await playBtn.click();
-    await expect(page.getByRole('button', { name: /PAUSE/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^PAUSE$/ })).toBeVisible();
 
     // Run for 1.5 seconds at 1x
     await page.waitForTimeout(1500);
 
-    const pauseBtn = page.getByRole('button', { name: /PAUSE/i });
+    const pauseBtn = page.getByRole('button', { name: /^PAUSE$/ });
     await pauseBtn.click();
 
     const pausedTimeStr = await timeDisplay.innerText();

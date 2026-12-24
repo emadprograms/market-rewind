@@ -34,6 +34,24 @@ export function tradeKeyFor(e: Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaK
   }
 }
 
+/**
+ * Whether the focused control should keep this key to itself.
+ *
+ * Text boxes keep everything. A slider or dropdown stays focused after a click, and used to silence
+ * every shortcut until you clicked elsewhere: a slider now keeps only the keys that move it, and
+ * other controls keep all but Escape and the Alt / Ctrl shortcuts.
+ */
+export function controlKeepsKey(target: EventTarget | null, e: Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey'>): boolean {
+  const el = target as HTMLElement | null;
+  const tag = el?.tagName;
+  if (tag === 'TEXTAREA') return true;
+  if (tag !== 'INPUT' && tag !== 'SELECT') return false;
+  const type = tag === 'INPUT' ? (el as HTMLInputElement).type : 'select';
+  if (type === 'range') return /^(Arrow|Page|Home$|End$)/.test(e.key);
+  if (type === 'select' || type === 'radio' || type === 'checkbox') return !(e.altKey || e.ctrlKey || e.key === 'Escape');
+  return true;
+}
+
 export function useKeyboardShortcuts({
   chartContainerRef,
   chartRef,
@@ -81,7 +99,7 @@ export function useKeyboardShortcuts({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target && ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT' || (e.target as HTMLElement).tagName === 'TEXTAREA')) return;
+      if (controlKeepsKey(e.target, e)) return;
 
       const container = chartContainerRef.current;
       if (!container) return;

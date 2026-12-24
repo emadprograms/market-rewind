@@ -368,10 +368,14 @@ export function PlaybackBar({
   }, [currentTime, sessionTicker]);
 
   // Memoised: this scanned all ~5000 bars on every playback frame.
-  const hasBarsForCurrentDate = useMemo(
-    () => Boolean(currentDateStr) && masterData.some((b) => b.time.startsWith(currentDateStr)),
-    [masterData, currentDateStr],
-  );
+  // Bar times are UTC, so a US stock's day is compared as a span of time: the bars of the evening
+  // before (19:00-20:00 ET is already the next UTC date) are not this day's data.
+  const hasBarsForCurrentDate = useMemo(() => {
+    if (!currentDateStr) return false;
+    if (getTzForTicker(sessionTicker) !== 'America/New_York') return masterData.some((b) => b.time.startsWith(currentDateStr));
+    const start = isoToMs(getUtcTimeFromEt(currentDateStr, '00:00'));
+    return masterData.some((b) => { const ms = isoToMs(b.time); return ms >= start && ms < start + 86_400_000; });
+  }, [masterData, currentDateStr, sessionTicker]);
   const canPlay = bufferedTicks.length > 0 || hasBarsForCurrentDate;
 
   return (
@@ -379,7 +383,7 @@ export function PlaybackBar({
       className="playback-bar" 
       data-ticks-loading={isLoadingTicks ? "true" : "false"}
       data-total-ticks={totalTicks}
-      style={{ paddingLeft: '16px', display: 'flex', alignItems: 'center', gap: '10px' }}
+      style={{ paddingLeft: '16px', display: 'flex', alignItems: 'center', columnGap: '10px' }}
     >
       
       {/* PnL metrics */}
@@ -407,8 +411,9 @@ export function PlaybackBar({
         {formatDisplayTime(currentTime)}
       </div>
 
-      {/* Market Closed Warning badge when 0 ticks buffered and no master data */}
-      {bufferedTicks.length === 0 && masterData.length === 0 && (
+      {/* Shown when nothing is loaded, or when the chosen day has no data of its own (a day that has
+          not happened yet still loads the bars before it, so the charts alone do not say so). */}
+      {((bufferedTicks.length === 0 && masterData.length === 0) || (!canPlay && !isLoadingTicks)) && (
         <div style={{
           display: 'flex',
           alignItems: 'center',
@@ -550,6 +555,9 @@ export function PlaybackBar({
         )}
       </div>
 
+      {/* Slider and speed controls stay together: when the window is too narrow for one row, this
+          group moves to a second row as a whole (see .playback-bar) instead of overlapping. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 1 0', minWidth: 'min-content' }}>
       {/* Time-based scrubber slider */}
       {canPlay && minTime !== null && maxTime !== null && (
         <div 
@@ -559,7 +567,7 @@ export function PlaybackBar({
             alignItems: 'center', 
             gap: '10px', 
             flex: 1, 
-            minWidth: '240px' 
+            minWidth: 'min-content'
           }}
         >
           {/* Main Scrubber Track Wrapper with Markers & Hover Tooltip */}
@@ -572,7 +580,7 @@ export function PlaybackBar({
               justifyContent: 'center',
               flex: 1,
               position: 'relative',
-              minWidth: '160px',
+              minWidth: '320px', // below this the time labels run into each other
               padding: '2px 0',
             }}
             onMouseEnter={() => setIsHovering(true)}
@@ -740,14 +748,14 @@ export function PlaybackBar({
       )}
 
       {/* Speed Multiplier */}
-      <div style={{display: 'flex', alignItems: 'center', gap: '6px', marginLeft: 'auto'}}>
+      <div style={{display: 'flex', alignItems: 'center', gap: '6px', marginLeft: 'auto', flexShrink: 0}}>
         <span style={{fontSize: '0.75rem', color: 'var(--text-secondary)'}}>SPEED</span>
         <select 
           data-testid="playback-speed-select"
           aria-label="Playback speed"
           value={playbackSpeed} 
           onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))} 
-          style={{width: 'auto', padding: '2px 6px', fontSize: '11px', background: 'rgba(0,0,0,0.2)', border: '1px solid #2a2e39'}}
+          style={{width: 'auto', padding: '2px 6px', fontSize: '11px', background: 'rgba(0,0,0,0.2)', border: '1px solid #2a2e39', borderRadius: '3px', color: '#d1d4dc', cursor: 'pointer'}}
         >
           <option value={0.5}>0.5x</option>
           <option value={1}>1.0x</option>
@@ -785,6 +793,7 @@ export function PlaybackBar({
           </button>
         )}
       </div>
+      </div>
     </div>
   );
 }
@@ -809,6 +818,7 @@ function PauseAtLevelsToggle() {
         fontSize: '11px',
         fontWeight: 700,
         cursor: 'pointer',
+        whiteSpace: 'nowrap',
       }}
     >
       PAUSE AT LEVELS
@@ -838,7 +848,7 @@ function DayButtons({ selectedDate, onChangeDate }: { selectedDate: string; onCh
       <button type="button" data-testid="prev-day-btn" onClick={() => onChangeDate(prev)} title={`Previous trading day: ${prev}`} aria-label={`Previous trading day ${prev}`} style={style}>
         ◀ DAY
       </button>
-      <span data-testid="replay-date" style={{ fontSize: '11px', color: 'var(--text-secondary)', fontFamily: 'JetBrains Mono, monospace' }}>{selectedDate}</span>
+      <span data-testid="replay-date" style={{ fontSize: '11px', color: 'var(--text-secondary)', fontFamily: 'JetBrains Mono, monospace', whiteSpace: 'nowrap' }}>{selectedDate}</span>
       <button type="button" data-testid="next-day-btn" onClick={() => onChangeDate(next)} title={`Next trading day: ${next}`} aria-label={`Next trading day ${next}`} style={style}>
         DAY ▶
       </button>

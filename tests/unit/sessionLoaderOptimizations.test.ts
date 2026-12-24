@@ -12,7 +12,7 @@ import { useMarketSimulator, mergeTickLists } from '../../src/hooks/useMarketSim
 import { aggregateDailyBucket } from '../../src/hooks/useChartLifecycle';
 import { getBucketTime } from '../../src/lib/dailyIndex';
 import { streamingClient } from '../../src/lib/streamingClient';
-import { fetchAllTicks } from '../../src/lib/tickPaging';
+import { fetchAllTicks, fetchSessionTicks } from '../../src/lib/tickPaging';
 import { usePlaybackStore, isoToMs } from '../../src/store/usePlaybackStore';
 import { useWorkspaceStore } from '../../src/store/useWorkspaceStore';
 import type { MarketTick, RawBar } from '../../src/types';
@@ -93,6 +93,32 @@ describe('fetchAllTicks failure', () => {
   it('rejects when a page fails, instead of returning an empty tape', async () => {
     vi.mocked(streamingClient.getTicks).mockRejectedValueOnce(new Error('timeout'));
     await expect(fetchAllTicks('AAPL', { startTime: 'a', endTime: 'b' })).rejects.toThrow('timeout');
+  });
+});
+
+describe('fetchSessionTicks: the price at the moment the replay opens', () => {
+  const range = { startTime: `${DAY} 14:10:00`, endTime: `${DAY} 23:59:59` };
+  const tape = [t('14:10:01', 10), t('14:10:05', 11)];
+  const answer = (before: MarketTick[] | Error, main = tape) =>
+    vi.mocked(streamingClient.getTicks).mockImplementation(async (_s, o) => {
+      if (o?.direction !== 'desc') return main;
+      if (before instanceof Error) throw before;
+      return before;
+    });
+
+  it('leads the tape with the last tick before the start', async () => {
+    answer([t('14:09:59', 9)]);
+    expect((await fetchSessionTicks('AAPL', range)).map((x) => x.price)).toEqual([9, 10, 11]);
+  });
+  it('never repeats a tick that lies on the start itself', async () => {
+    answer([t('14:10:00', 9)], [t('14:10:00', 9), ...tape]);
+    expect((await fetchSessionTicks('AAPL', range)).map((x) => x.price)).toEqual([9, 10, 11]);
+  });
+  it('keeps the tape when that one tick fails to load, and an empty day empty', async () => {
+    answer(new Error('timeout'));
+    expect(await fetchSessionTicks('AAPL', range)).toEqual(tape);
+    answer([t('14:09:59', 9)], []);
+    expect(await fetchSessionTicks('AAPL', range)).toEqual([]);
   });
 });
 

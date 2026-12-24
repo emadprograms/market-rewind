@@ -29,6 +29,12 @@ class _SlowLake:
         time.sleep(QUERY_SECONDS)
         return []
 
+    def ensure_ready(self):
+        pass
+
+    def get_status(self):
+        return {"status": "ok"}
+
 
 class TestQueryConcurrency(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
@@ -50,6 +56,21 @@ class TestQueryConcurrency(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 200)
         # Serialized, three blocking queries take >= 3 * 0.4s. Overlapped, about one.
         self.assertLess(elapsed, 2 * QUERY_SECONDS, f"requests were serialized ({elapsed:.2f}s)")
+
+    async def test_status_answers_while_the_query_queue_is_full(self) -> None:
+        # The Mac watchdog restarts the backend when /api/status stops answering, so a queue of
+        # slow chart queries must not hold it up. Eight queries keep all four workers busy twice over.
+        queries = [
+            asyncio.create_task(self.client.get("/api/streaming/candles", params={"symbol": "NVDA", "tf": "1d"}))
+            for _ in range(8)
+        ]
+        await asyncio.sleep(QUERY_SECONDS / 4)
+        started = time.perf_counter()
+        response = await self.client.get("/api/status")
+        elapsed = time.perf_counter() - started
+        await asyncio.gather(*queries)
+        self.assertEqual(response.status, 200)
+        self.assertLess(elapsed, QUERY_SECONDS / 2, f"status waited in the query queue ({elapsed:.2f}s)")
 
 
 if __name__ == "__main__":

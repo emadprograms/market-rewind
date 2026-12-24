@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { IChartApi, ISeriesApi, LogicalRange, CandlestickData } from 'lightweight-charts';
 import type { ChartBar, GroupColor, RawBar, Timeframe, HistoryPrependState } from '../types';
 import { TF_SECONDS } from '../types';
 import { resampleData } from '../lib/resampling';
 import { streamingClient } from '../lib/streamingClient';
-import { fetchAllTicks } from '../lib/tickPaging';
+import { fetchSessionTicks } from '../lib/tickPaging';
 import { applyTickToCandles, getBucketTimestamp } from '../lib/candleSynthesizer';
 import { buildCandleFromTickSlice } from '../lib/tickSynthesizer';
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
@@ -23,6 +23,8 @@ const MAX_INITIAL_CANDLES = 1500;
 const MIN_INITIAL_CANDLES = 500;
 const CONTEXT_CANDLES = 300;
 const HISTORY_CHUNK_CANDLES = 1000;
+/** Tries for a chart's first load before it says the data could not be loaded. */
+const LOAD_ATTEMPTS = 2;
 export function initialCandleLimit(timeframe: Timeframe): number {
   const seconds = TF_SECONDS[timeframe] ?? 60;
   const barsPerExtendedDay = Math.ceil((16 * 3600) / seconds);
@@ -190,7 +192,7 @@ export function useChartData({
         const needTicks = !(existingTicks && existingTicks.length > 0);
         const [newTicks, bars] = await Promise.all([
           needTicks
-            ? fetchAllTicks(sym, { startTime, endTime, signal: abortCtrl.signal }).catch(() => [] as MarketTick[])
+            ? fetchSessionTicks(sym, { startTime, endTime, signal: abortCtrl.signal }).catch(() => [] as MarketTick[])
             : Promise.resolve([] as MarketTick[]),
           hasBars
             ? Promise.resolve(null)
@@ -246,6 +248,16 @@ export function useChartData({
   }, [symbolTicks]);
 
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  // Read by the scroll listener, which outlives the render that attached it. It used to close over
+  // the state itself: attached mid-load (every session start on another ticker), it saw "loading"
+  // forever and scrolling back never fetched older bars.
+  const isLoadingHistoryRef = useRef(false);
+  isLoadingHistoryRef.current = isLoadingHistory;
+  // True when the chart's bars could not be fetched (timeout or backend error), as opposed to a
+  // date with no data. `retryLoad` asks again.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const retryLoad = useCallback(() => setReloadKey((k) => k + 1), []);
   const earliestLoadedDateRef = useRef<string | null>(null);
   const lastFetchedEndTimeRef = useRef<string | null>(null);
   const hasMoreHistoryRef = useRef(true);
@@ -276,21 +288,29 @@ export function useChartData({
       }
 
       setIsLoadingHistory(true);
+      setLoadFailed(false);
+      let failed = false;
       lastFetchedEndTimeRef.current = null;
       hasMoreHistoryRef.current = true;
       
       let data: RawBar[] = [];
       const endBoundary = selectedDate ? `${selectedDate} 23:59:59` : undefined;
-      try {
-        data = await streamingClient.getCandles(ticker, {
-          timeframe,
-          endTime: endBoundary,
-          limit: initialCandleLimit(timeframe),
-          signal: abortCtrl.signal,
-        });
-      } catch (err: any) {
-        if (err?.name !== 'AbortError') {
-          console.warn(`[useChartData ${id}] getCandles ERROR:`, err);
+      // A busy backend can push one request past its timeout; that must not leave the chart blank.
+      for (let attempt = 1; attempt <= LOAD_ATTEMPTS; attempt++) {
+        try {
+          data = await streamingClient.getCandles(ticker, {
+            timeframe,
+            endTime: endBoundary,
+            limit: initialCandleLimit(timeframe),
+            signal: abortCtrl.signal,
+            throwOnError: true,
+          });
+          failed = false;
+          break;
+        } catch (err: any) {
+          if (cancelled || abortCtrl.signal.aborted) return;
+          failed = true;
+          console.warn(`[useChartData ${id}] getCandles ERROR (attempt ${attempt} of ${LOAD_ATTEMPTS}):`, err);
         }
       }
 
@@ -342,6 +362,7 @@ export function useChartData({
         }
         return (data || []) as RawBar[];
       });
+      setLoadFailed(failed);
       setIsLoadingHistory(false);
     }
     load();
@@ -349,7 +370,7 @@ export function useChartData({
       cancelled = true; 
       abortCtrl.abort();
     };
-  }, [ticker, selectedDate, timeframe, id]);
+  }, [ticker, selectedDate, timeframe, id, reloadKey]);
 
   // Infinite Scroll Listener
   useEffect(() => {
@@ -364,7 +385,7 @@ export function useChartData({
       if (
         localMasterDataRef.current.length >= 100 &&
         newLogicalRange.from < 25 &&
-        !isLoadingHistory &&
+        !isLoadingHistoryRef.current &&
         currentEarliest &&
         hasMoreHistoryRef.current &&
         lastFetchedEndTimeRef.current !== currentEarliest
@@ -381,6 +402,7 @@ export function useChartData({
             timeframe: reqTf,
             endTime: currentEarliest,
             limit: HISTORY_CHUNK_CANDLES,
+            throwOnError: true,
           });
 
           // LIVE-CONTEXT-02: Discard obsolete response if context changed while in flight
@@ -428,6 +450,10 @@ export function useChartData({
           } else {
             hasMoreHistoryRef.current = false;
           }
+        } catch (err) {
+          // Failed is not "no older bars": let the next scroll ask again.
+          console.warn(`[useChartData ${id}] older bars for ${ticker} failed to load:`, err);
+          if (lastFetchedEndTimeRef.current === currentEarliest) lastFetchedEndTimeRef.current = null;
         } finally {
           setIsLoadingHistory(false);
         }
@@ -843,6 +869,8 @@ export function useChartData({
     localMasterData,
     chartData,
     isLoadingHistory,
+    loadFailed,
+    retryLoad,
     pendingHistoryPrependRef,
   };
 }

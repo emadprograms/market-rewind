@@ -148,6 +148,20 @@ export class OrderSimulatorEngine {
     this.cascade(quote.symbol);
   }
 
+  /** Whether a quote for this symbol has been seen. */
+  hasQuote(symbol: string): boolean {
+    return this.lastQuoteBySymbol.has(symbol.toUpperCase());
+  }
+
+  /**
+   * Take a quote from at or before the current time as the price that stands now, for a symbol that
+   * has none yet. It moves no clock and triggers no order: it is known, not newly arrived.
+   */
+  seedQuote(quote: Quote): void {
+    if (this.hasQuote(quote.symbol) || quote.replayMs > this.nowMs || quote.bid > quote.ask) return;
+    this.lastQuoteBySymbol.set(quote.symbol.toUpperCase(), quote);
+  }
+
   /**
    * The last quote for a symbol at or before `atMs`, or null if none was seen that early.
    *

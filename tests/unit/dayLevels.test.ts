@@ -45,6 +45,8 @@ describe('useDayLevels', () => {
     renderHook(() => useDayLevels({ priceSeriesRef: { current: series }, isHydrated: true, ticker: 'NVDA', selectedDate: '2026-12-17' }));
     await waitFor(() => expect(titles()).toEqual(['Y High 123.5', 'Y Low 120.5', 'Y Close 122.92']));
     expect(streamingClient.getCandles).toHaveBeenCalledWith('NVDA', expect.objectContaining({ timeframe: '1D', endTime: '2026-12-17 00:00:00' }));
+    // Bounded to two weeks, latest days first: an unbounded request reads the stock's whole history.
+    expect(streamingClient.getCandles).toHaveBeenCalledWith('NVDA', expect.objectContaining({ startTime: '2026-12-03 00:00:00', direction: 'desc' }));
   });
 
   it('shows today\'s open only once the playhead reaches 09:30', async () => {

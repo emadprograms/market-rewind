@@ -151,6 +151,7 @@ export async function installApiMocks(page: Page, options: MockMarketOptions = {
           endMs: toMs(q.get('end_time')),
           limit: q.get('limit') ? Number(q.get('limit')) : undefined,
           offset: q.get('offset') ? Number(q.get('offset')) : undefined,
+          desc: q.get('direction') === 'desc',
         });
     return json(route, ticks, latency);
   });

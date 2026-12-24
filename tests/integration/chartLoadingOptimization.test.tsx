@@ -138,10 +138,10 @@ describe('TDD: Chart Loading Optimizations (De-duplication, Limits, and Hydratio
     });
 
     // Should NOT have called getTicks twice simultaneously for TSLA
-    const tslaTickCalls = vi.mocked(streamingClient.getTicks).mock.calls.filter(
-      (call) => call[0] === 'TSLA'
-    );
-    expect(tslaTickCalls.length).toBeLessThanOrEqual(1);
+    // (the one-tick 'desc' request for the opening price is not a tape fetch).
+    const tslaCalls = vi.mocked(streamingClient.getTicks).mock.calls.filter((call) => call[0] === 'TSLA');
+    expect(tslaCalls.filter((call) => call[1]?.direction !== 'desc').length).toBeLessThanOrEqual(1);
+    expect(tslaCalls.length).toBeLessThanOrEqual(2);
   });
 
   it('sets isHydrated to true after loading completes even if chartData is empty to prevent canvas blackout', async () => {

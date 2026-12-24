@@ -231,7 +231,7 @@ export function playButton(page: Page): Locator {
   return page.getByRole('button', { name: /PLAY/i });
 }
 export function pauseButton(page: Page): Locator {
-  return page.getByRole('button', { name: /PAUSE/i });
+  return page.getByRole('button', { name: /^PAUSE$/ });
 }
 
 export async function pressPlay(page: Page): Promise<void> {
@@ -321,6 +321,38 @@ export function tradeBadge(page: Page, cardIndex = 0): Locator {
 
 export async function setTradeSize(page: Page, cardIndex: number, size: number): Promise<void> {
   await tradeSizeInput(page, cardIndex).fill(String(size));
+}
+
+/**
+ * Place an order and let the replay run until it fills, then pause.
+ *
+ * A simulated order needs replay time to reach the broker and fill, and the replay starts paused, so
+ * a click alone never produces a position.
+ */
+export async function openTrade(page: Page, cardIndex: number, side: 'buy' | 'sell'): Promise<void> {
+  await (side === 'buy' ? buyButton : sellButton)(page, cardIndex).click();
+  await pressPlay(page);
+  await expect(tradeBadge(page, cardIndex)).toBeVisible();
+  await pressPause(page);
+}
+
+/** Pick another symbol from a chart's own ticker menu and wait for its bars. */
+export async function switchTicker(page: Page, cardIndex: number, ticker: string): Promise<void> {
+  const card = chartCard(page, cardIndex);
+  await card.locator('.chart-controls .custom-select').first().click();
+  const search = card.locator('.dropdown-search input');
+  if (await search.isVisible()) await search.fill(ticker);
+  await card.locator('.dropdown-items .dropdown-item').filter({ hasText: new RegExp(`^${ticker}$`) }).first().click();
+  await expect(card).toHaveAttribute('data-ticker', ticker);
+  await expect(card).toHaveAttribute('data-bars-count', /^[1-9]\d*$/);
+}
+
+/** Close the badge's position with its ✕ and let the replay run until the close fills. */
+export async function closeTrade(page: Page, cardIndex = 0): Promise<void> {
+  await tradeBadge(page, cardIndex).locator('button:not([data-testid="badge-breakeven"])').click();
+  await pressPlay(page);
+  await expect(tradeBadge(page, cardIndex)).toHaveCount(0);
+  await pressPause(page);
 }
 
 /** Parse the signed "+1.23" / "-4.50" PnL shown in a trade badge (always 2 dp). */

@@ -257,9 +257,20 @@ export class ReplaySession {
    * only effect is that quotes at or before the playhead are delivered. It is idempotent — a quote the
    * engine has already seen advances that symbol's cursor past itself, and a quote that is already
    * history is refused and marked delivered — so it is safe to call on every tape replacement.
+   *
+   * A symbol that still has no quote afterwards takes the tape's last one before the playhead as its
+   * standing price. Refusing to replay history as live is right, but it left the ticket with no
+   * price at the opening moment, because the last tick is nearly always slightly earlier. A rewind
+   * rebuilds the same price by delivering the tape in order, so both paths agree.
    */
   refreshFromTape(): AdvanceReport {
-    return this.advanceTo(this.cursorMs, 'BUFFER_REPLACED');
+    const report = this.advanceTo(this.cursorMs, 'BUFFER_REPLACED');
+    for (const [symbol, sorted] of this.deliveryOrder) {
+      if (this.engine.hasQuote(symbol)) continue;
+      const standing = sorted[ReplaySession.firstAfter(sorted, this.cursorMs) - 1];
+      if (standing) this.engine.seedQuote(standing);
+    }
+    return report;
   }
 
   /** Total number of distinct quotes known across every tape. */

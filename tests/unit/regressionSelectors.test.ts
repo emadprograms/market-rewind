@@ -32,6 +32,11 @@ describe('regression selectors are unambiguous', () => {
     expect(offenders.map((f) => f.replace(REGRESSION_DIR, 'tests/regression'))).toEqual([]);
   });
 
+  it('no regression file matches the transport button with a loose /PAUSE/ ("PAUSE AT LEVELS" matches too)', () => {
+    const offenders = files.filter((f) => /name:\s*\/(PLAY\|)?PAUSE\//.test(readFileSync(f, 'utf-8')));
+    expect(offenders.map((f) => f.replace(REGRESSION_DIR, 'tests/regression'))).toEqual([]);
+  });
+
   it('PlaybackBar exposes the speed and step selects by test id', () => {
     const source = readFileSync(PLAYBACK_BAR, 'utf-8');
     expect(source).toContain('data-testid="playback-speed-select"');

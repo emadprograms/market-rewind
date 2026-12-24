@@ -4,6 +4,7 @@ import React from 'react';
 import { render, fireEvent } from '@testing-library/react';
 import { stepTradingDay, isNyseTradingDay } from '../../src/lib/timezones';
 import { PlaybackBar } from '../../src/components/PlaybackBar';
+import { usePlaybackStore } from '../../src/store/usePlaybackStore';
 
 describe('stepTradingDay', () => {
   it('skips the weekend', () => {
@@ -31,5 +32,24 @@ describe('PlaybackBar day buttons', () => {
     expect(onChangeDate).toHaveBeenLastCalledWith('2026-12-21');
     fireEvent.click(getByTestId('prev-day-btn'));
     expect(onChangeDate).toHaveBeenLastCalledWith('2026-12-17');
+  });
+});
+
+describe('a day without data', () => {
+  const show = (barTime: string) => {
+    usePlaybackStore.getState().reset();
+    usePlaybackStore.setState({
+      currentTime: Date.parse('2026-12-24T14:10:00Z'),
+      masterData: [{ time: barTime, open: 1, high: 1, low: 1, close: 1, volume: 1 }],
+    });
+    return render(<PlaybackBar totalRealized={0} totalUnrealized={0} isDbLoaded sessionTicker="NVDA" onResetToOpen={() => {}} minStepMinutes={1} />);
+  };
+  it('says so when the only bars are from the evening before (New York time)', () => {
+    const { queryByText } = show('2026-12-24 00:59:00'); // 19:59 ET on Dec 23
+    expect(queryByText('Market Closed / No Data')).not.toBeNull();
+  });
+  it('does not when the day has bars of its own', () => {
+    const { queryByText } = show('2026-12-24 14:05:00');
+    expect(queryByText('Market Closed / No Data')).toBeNull();
   });
 });

@@ -68,14 +68,14 @@ test.describe('Chart Shaking & Viewport Jitter E2E Regression', () => {
     // 3. Start playback
     const playBtn = page.getByRole('button', { name: /PLAY/i });
     await playBtn.click();
-    await expect(page.getByRole('button', { name: /PAUSE/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^PAUSE$/ })).toBeVisible();
 
 
     // 4. Let playback stream live ticks for 3 seconds
     await page.waitForTimeout(3000);
 
     // 5. Pause playback
-    const pauseBtn = page.getByRole('button', { name: /PAUSE/i });
+    const pauseBtn = page.getByRole('button', { name: /^PAUSE$/ });
     await pauseBtn.click();
     await expect(page.getByRole('button', { name: /PLAY/i })).toBeVisible();
 
@@ -337,7 +337,7 @@ test.describe('Chart Shaking & Viewport Jitter E2E Regression', () => {
     // 3. Press PLAY
     const playBtn = page.getByRole('button', { name: /PLAY/i });
     await playBtn.click();
-    await expect(page.getByRole('button', { name: /PAUSE/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^PAUSE$/ })).toBeVisible();
 
     // 4. Let it stream for 3 seconds
     await page.waitForTimeout(3000);
@@ -406,7 +406,7 @@ test.describe('Chart Shaking & Viewport Jitter E2E Regression', () => {
     // 3. Press PLAY
     const playBtn = page.getByRole('button', { name: /PLAY/i });
     await playBtn.click();
-    await expect(page.getByRole('button', { name: /PAUSE/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^PAUSE$/ })).toBeVisible();
 
     // 4. Let it stream/advance for 3 seconds
     await page.waitForTimeout(3000);
@@ -463,7 +463,8 @@ test.describe('Chart Shaking & Viewport Jitter E2E Regression', () => {
     // Move to 25% into the day (~11:00 AM ET)
     const targetVal = Math.floor(minVal + (maxVal - minVal) * 0.25);
     await slider.evaluate((el: HTMLInputElement, val) => {
-      el.value = String(val);
+      // Through the native setter: React ignores a value assigned straight to a controlled input.
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, String(val));
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
     }, targetVal);
@@ -480,7 +481,7 @@ test.describe('Chart Shaking & Viewport Jitter E2E Regression', () => {
     // 3. Click PLAY button
     const playBtn = page.getByRole('button', { name: /PLAY/i });
     await playBtn.click();
-    await expect(page.getByRole('button', { name: /PAUSE/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^PAUSE$/ })).toBeVisible();
 
     // 4. Let it play for 3 seconds
     await page.waitForTimeout(3000);
@@ -499,7 +500,10 @@ test.describe('Chart Shaking & Viewport Jitter E2E Regression', () => {
     console.log('[Slider Seek & Play Diagnostic]', stats);
     expect(stats.isPaused).toBe(false);
     expect(stats.currentTime).toBeGreaterThan(targetVal);
-    expect(stats.updates).toBeGreaterThan(0);
+    // The chart is written when a tick arrives, and at 1x real ticks can be several seconds apart.
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__playbackUpdates?.updateCalls || 0), { timeout: 20_000 })
+      .toBeGreaterThan(0);
 
     expect(pageErrors).toEqual([]);
   });

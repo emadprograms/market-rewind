@@ -165,6 +165,8 @@ export default function App() {
         serviceUrl={serviceUrl}
         onUpdateServiceUrl={changeServiceUrl}
         onResetServiceUrl={resetServiceUrl}
+        isDeskOpen={isDeskOpen}
+        onToggleDesk={() => setIsDeskOpen((open) => !open)}
       />
 
       <div className="main-content" style={{ position: 'relative', display: 'flex', flexDirection: 'column' }}>
@@ -273,34 +275,6 @@ export default function App() {
           selectedDate={selectedDate}
           onChangeDate={handleChangeDay}
         />
-        {/* Hidden while the tape is open: this button floats over the right-hand edge at z-index 4000,
-            and the tape panel's header — including its close button — occupies exactly that corner at
-            z-index 20. The overlap made the tape impossible to close with the mouse, which is how a
-            browser found it: Playwright retried the click 173 times before giving up. */}
-        {!isDeskOpen && !isTapeOpen && (
-          <button
-            type="button"
-            onClick={() => setIsDeskOpen(true)}
-            aria-label="Open the simulated trading desk"
-            data-testid="open-trade-desk"
-            style={{
-              position: 'absolute',
-              top: '8px',
-              right: '8px',
-              zIndex: 4000,
-              background: '#111c33',
-              color: '#e2e8f0',
-              border: '1px solid #334155',
-              borderRadius: '4px',
-              padding: '4px 10px',
-              fontSize: '11px',
-              fontFamily: 'Inter, system-ui, sans-serif',
-              cursor: 'pointer',
-            }}
-          >
-            Trade desk
-          </button>
-        )}
         <PlaybackManager />
       </div>
     </div>

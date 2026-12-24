@@ -29,6 +29,10 @@ from backend.streaming_service.tick_lake_reader import (
 # them concurrently; the bound keeps peak memory in check (each session is capped at 2GB).
 _QUERY_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="lake-query")
 
+# /api/status is the health check (the Mac watchdog restarts the backend when it stops answering),
+# so it has its own thread: queued behind slow chart queries, a busy backend looked like a hung one.
+_STATUS_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="lake-status")
+
 
 async def run_query(fn, *args, **kwargs):
     """Run a blocking lake call (and its JSON encoding, when asked) off the event loop."""
@@ -269,11 +273,12 @@ class StreamingApp:
         self.app.router.add_get("/ws/playback", self.handle_ws_replay)  # plan-compatible alias
 
     async def handle_status(self, request):
+        loop = asyncio.get_running_loop()
         try:
-            await run_query(self.db.ensure_ready)
+            await loop.run_in_executor(_STATUS_POOL, self.db.ensure_ready)
         except LakeReaderError as exc:
             return lake_error_response(exc)
-        status = await run_query(self.db.get_status)
+        status = await loop.run_in_executor(_STATUS_POOL, self.db.get_status)
         return web.Response(text=json_dumps(status), content_type="application/json")
 
     async def handle_symbols(self, request):

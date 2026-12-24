@@ -54,6 +54,19 @@ describe('account follows the playhead', () => {
       useAccountStore.getState().configure({ instruments: [BTCUSD_RULES], profile: trainingProfile(), sessionId: 'follow' });
     });
 
+    it('prices the ticket from the last tick before the playhead when the tape arrives late', () => {
+      const store = useAccountStore.getState();
+      // The playhead settles between two ticks, then the tape loads.
+      store.syncFromPlayback(null, snap(START + 500, 1, true));
+      store.registerTape(SYMBOL, quotesFromTicks(ticks(5, 1_000), SYMBOL, BTCUSD_RULES));
+      const { state, session } = useAccountStore.getState();
+      expect(state.lastQuoteBySymbol[SYMBOL]?.bid).toBe(82_900);
+      expect(session.nowMs).toBe(START + 500);
+      // The next tick is still delivered as usual.
+      store.syncFromPlayback(snap(START + 500, 1), snap(START + 1_000, 1));
+      expect(useAccountStore.getState().state.lastQuoteBySymbol[SYMBOL]?.bid).toBe(82_901);
+    });
+
     it('publishes a MARKET fill that lands on a frame with no new quote', () => {
       const store = useAccountStore.getState();
       store.syncFromPlayback(null, snap(START, 1, true));

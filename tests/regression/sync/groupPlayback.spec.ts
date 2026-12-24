@@ -25,7 +25,7 @@ test.describe('TEST-03: Group Switching & Playback Propagation', () => {
     if (await playBtn.isVisible()) {
       await playBtn.click();
       await page.waitForTimeout(1500);
-      await expect(page.getByRole('button', { name: /PAUSE/i })).toBeVisible();
+      await expect(page.getByRole('button', { name: /^PAUSE$/ })).toBeVisible();
     }
 
     // Verify both charts are displaying AMD in blue group and canvas is active

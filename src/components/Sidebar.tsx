@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Activity, Database, Calendar as CalendarIcon, RotateCcw, ExternalLink, Zap } from 'lucide-react';
+import { Activity, Database, Calendar as CalendarIcon, RotateCcw, ExternalLink, Zap, ArrowLeftRight } from 'lucide-react';
 import { ConnectionModal } from './ConnectionModal';
 
 interface SidebarProps {
@@ -14,6 +14,8 @@ interface SidebarProps {
   serviceUrl?: string;
   onUpdateServiceUrl?: (url: string) => void;
   onResetServiceUrl?: () => void;
+  isDeskOpen?: boolean;
+  onToggleDesk?: () => void;
 }
 
 const LAYOUTS = [
@@ -40,7 +42,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setLayoutMode,
   serviceUrl,
   onUpdateServiceUrl,
-  onResetServiceUrl
+  onResetServiceUrl,
+  isDeskOpen = false,
+  onToggleDesk,
 }) => {
   const [isConnectionModalOpen, setIsConnectionModalOpen] = useState(false);
 
@@ -92,6 +96,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {isSessionStarted && (
           <button className="btn-icon" onClick={onEndSession} title="Reset Session">
             <RotateCcw size={18} color="var(--accent-red)" />
+          </button>
+        )}
+
+        {/* It used to float over the right-hand chart, covering its Group menu and maximize button. */}
+        {onToggleDesk && (
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={onToggleDesk}
+            aria-pressed={isDeskOpen}
+            aria-label={isDeskOpen ? 'Close the simulated trading desk' : 'Open the simulated trading desk'}
+            title="Trade desk"
+            data-testid="open-trade-desk"
+            style={{ flexDirection: 'column', gap: '2px', fontSize: '9px', fontWeight: 700, color: isDeskOpen ? 'var(--accent-green)' : 'var(--text-secondary)' }}
+          >
+            <ArrowLeftRight size={18} />
+            TRADE
           </button>
         )}
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import { useChartData } from '../../src/hooks/useChartData';
 import { streamingClient } from '../../src/lib/streamingClient';
 import { usePlaybackStore } from '../../src/store/usePlaybackStore';
@@ -64,6 +64,84 @@ describe('Phase 18: Single Candle Reliability & Data Load Guards', () => {
 
     // All 3 bars should be rendered because effectiveCutoff defaults to Infinity on non-replay load
     expect(result.current.chartData.length).toBe(3);
+  });
+
+  function renderChart() {
+    return renderHook(() =>
+      useChartData({
+        initialTicker: 'AAPL',
+        initialTf: '1min',
+        initialEth: false,
+        selectedDate: '2026-09-01',
+        isReplayMode: false,
+        groupColor: 'none',
+        tickers: ['AAPL'],
+        chartRef: { current: null } as any,
+        priceSeriesRef: { current: null } as any,
+        id: 1,
+      })
+    );
+  }
+  const twoBars: RawBar[] = [
+    { time: '2026-09-01 09:30:00', open: 150, high: 151, low: 149, close: 150.5, volume: 1000, session: 'REG' },
+    { time: '2026-09-01 09:31:00', open: 150.5, high: 152, low: 150, close: 151.5, volume: 1200, session: 'REG' },
+  ];
+  const timeout = () => new DOMException('timed out', 'TimeoutError');
+
+  it('asks again when the first load times out, so the chart does not stay blank', async () => {
+    vi.mocked(streamingClient.getCandles).mockReset().mockRejectedValueOnce(timeout()).mockResolvedValueOnce(twoBars);
+    const { result } = renderChart();
+    await waitFor(() => expect(result.current.chartData.length).toBe(2));
+    expect(result.current.loadFailed).toBe(false);
+  });
+
+  it('reports a failed load, and loads again on request', async () => {
+    vi.mocked(streamingClient.getCandles).mockReset()
+      .mockRejectedValueOnce(timeout()).mockRejectedValueOnce(timeout()).mockResolvedValueOnce(twoBars);
+    const { result } = renderChart();
+    await waitFor(() => expect(result.current.loadFailed).toBe(true));
+    act(() => result.current.retryLoad());
+    await waitFor(() => expect(result.current.chartData.length).toBe(2));
+    expect(result.current.loadFailed).toBe(false);
+  });
+
+  it('scrolling back loads older bars after the ticker changed mid-load, and again after a failure', async () => {
+    const minutes = (day: string, n: number): RawBar[] => Array.from({ length: n }, (_, i) => ({
+      time: `${day} ${String(10 + Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}:00`,
+      open: 1, high: 1, low: 1, close: 1, volume: 1, session: 'REG',
+    }));
+    const listeners = new Set<(r: any) => void>();
+    const timeScale = {
+      subscribeVisibleLogicalRangeChange: (f: any) => listeners.add(f),
+      unsubscribeVisibleLogicalRangeChange: (f: any) => listeners.delete(f),
+      getVisibleLogicalRange: () => ({ from: 0, to: 100 }),
+    };
+    const chartRef = { current: { timeScale: () => timeScale } } as any;
+    const priceSeriesRef = { current: { data: () => [] } } as any;
+    const history = vi.fn();
+    vi.mocked(streamingClient.getCandles).mockReset().mockImplementation(async (sym, o) => {
+      if (o?.limit === 1000) return history();
+      return sym === 'AAPL' ? new Promise<RawBar[]>(() => {}) : minutes('2026-09-01', 200); // AAPL never finishes
+    });
+
+    const { result, rerender } = renderHook(({ ticker }) =>
+      useChartData({
+        initialTicker: ticker, initialTf: '1min', initialEth: false, selectedDate: '2026-09-01', isReplayMode: false,
+        groupColor: 'red', groupTicker: ticker, tickers: ['AAPL', 'TSLA'], chartRef, priceSeriesRef, id: 1,
+      }), { initialProps: { ticker: 'AAPL' } });
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(true));
+    rerender({ ticker: 'TSLA' }); // while AAPL is still loading
+    act(() => result.current.setTicker('TSLA'));
+    await waitFor(() => expect(result.current.localMasterData.length).toBe(200));
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    const scrollBack = async () => { await act(async () => { listeners.forEach((f) => f({ from: 5, to: 100 })); }); };
+    history.mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
+    await scrollBack();
+    expect(history).toHaveBeenCalledTimes(1);
+    history.mockResolvedValueOnce(minutes('2026-08-31', 150));
+    await scrollBack();
+    await waitFor(() => expect(result.current.localMasterData.length).toBe(350));
   });
 
   it('DATA-02: automatically retries candle query if single bar returned for multi-bar timeframe', async () => {

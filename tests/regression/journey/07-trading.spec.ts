@@ -14,9 +14,12 @@ import {
   beginReplay,
   buyButton,
   sellButton,
+  switchTicker,
   setTradeSize,
   tradeSizeInput,
   tradeBadge,
+  openTrade,
+  closeTrade,
   readBadgePnL,
   readBadgeSize,
   readPlaybackPnL,
@@ -39,9 +42,7 @@ test.describe('JOURNEY 07 — Trading (buy / sell orders)', () => {
     await beginReplay(page, { ticker: 'SPY', date: TARGET });
 
     await expect(tradeBadge(page, 0)).toHaveCount(0); // no trade yet
-    await buyButton(page, 0).click();
-
-    await expect(tradeBadge(page, 0)).toBeVisible();
+    await openTrade(page, 0, 'buy');
     // Default size is 1.
     expect(await readBadgeSize(page, 0)).toBe(1);
 
@@ -52,9 +53,7 @@ test.describe('JOURNEY 07 — Trading (buy / sell orders)', () => {
     await beginReplay(page, { ticker: 'SPY', date: TARGET });
 
     await expect(tradeBadge(page, 0)).toHaveCount(0);
-    await sellButton(page, 0).click();
-
-    await expect(tradeBadge(page, 0)).toBeVisible();
+    await openTrade(page, 0, 'sell');
     expect(await readBadgeSize(page, 0)).toBe(1);
   });
 
@@ -63,16 +62,13 @@ test.describe('JOURNEY 07 — Trading (buy / sell orders)', () => {
 
     await expect(tradeSizeInput(page, 0)).toHaveValue('1');
     await setTradeSize(page, 0, 7);
-    await buyButton(page, 0).click();
-
-    await expect(tradeBadge(page, 0)).toBeVisible();
+    await openTrade(page, 0, 'buy');
     expect(await readBadgeSize(page, 0)).toBe(7);
   });
 
   test('a freshly opened position starts at ~flat unrealized PnL', async ({ page }) => {
     await beginReplay(page, { ticker: 'SPY', date: TARGET });
-    await buyButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toBeVisible();
+    await openTrade(page, 0, 'buy');
 
     const pnl = await readBadgePnL(page, 0);
     // Entry price == current price at order time => PnL ~ 0.
@@ -132,11 +128,9 @@ test.describe('JOURNEY 07 — Trading (buy / sell orders)', () => {
   test('the badge close (✕) button clears the active trade', async ({ page }) => {
     await beginReplay(page, { ticker: 'SPY', date: TARGET });
 
-    await buyButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toBeVisible();
+    await openTrade(page, 0, 'buy');
 
-    await tradeBadge(page, 0).locator('button').click(); // ✕
-    await expect(tradeBadge(page, 0)).toHaveCount(0);
+    await closeTrade(page);
   });
 
   test('realized + unrealized PnL are surfaced in the playback bar', async ({ page }) => {
@@ -144,8 +138,7 @@ test.describe('JOURNEY 07 — Trading (buy / sell orders)', () => {
 
     // Opening a position should register a non-negative unrealized figure slot.
     await setTradeSize(page, 0, 4);
-    await buyButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toBeVisible();
+    await openTrade(page, 0, 'buy');
 
     const pnl = await readPlaybackPnL(page);
     // Both totals are numeric (realized 0, unrealized ~0 at entry).
@@ -153,8 +146,7 @@ test.describe('JOURNEY 07 — Trading (buy / sell orders)', () => {
     expect(Number.isNaN(pnl.unrealized)).toBe(false);
 
     // Close it -> realized should now be a real number (may be ~0, not NaN).
-    await sellButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toHaveCount(0);
+    await closeTrade(page);
     const afterClose = await readPlaybackPnL(page);
     expect(Number.isNaN(afterClose.realized)).toBe(false);
   });
@@ -162,13 +154,12 @@ test.describe('JOURNEY 07 — Trading (buy / sell orders)', () => {
   test('each chart trades independently', async ({ page }) => {
     await beginReplay(page, { ticker: 'SPY', date: TARGET });
 
-    await buyButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toBeVisible();
-    // Chart 1 has no trade yet.
+    await openTrade(page, 0, 'buy');
+    // The account is shared, so a position shows on every chart of its symbol: give chart 1 another.
+    await switchTicker(page, 1, 'NVDA');
     await expect(tradeBadge(page, 1)).toHaveCount(0);
 
-    await sellButton(page, 1).click();
-    await expect(tradeBadge(page, 1)).toBeVisible();
+    await openTrade(page, 1, 'sell');
     // Chart 0 still holds its own (long) trade.
     await expect(tradeBadge(page, 0)).toBeVisible();
   });
@@ -178,7 +169,6 @@ test.describe('JOURNEY 07 — Trading (buy / sell orders)', () => {
     // Bars are loaded, so a BUY must produce a badge — proving data-gating passes.
     const bar = await readBarData(chartCard(page, 0));
     expect(bar.barsCount).toBeGreaterThan(0);
-    await buyButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toBeVisible();
+    await openTrade(page, 0, 'buy');
   });
 });

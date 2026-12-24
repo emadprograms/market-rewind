@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { startSession, chartCard, headerTicker } from '../e2e-utils';
 
 test.describe('TSLA Historical Data Range Investigation', () => {
-  test('inspect loaded candles for TSLA on 2026-09-08', async ({ page }) => {
+  test('inspect loaded candles for TSLA on 2026-09-08', async ({ page }, testInfo) => {
     page.on('console', msg => console.log('BROWSER:', msg.type(), msg.text()));
     page.on('pageerror', err => console.log('BROWSER PAGEERROR:', err.message));
 
@@ -23,7 +23,7 @@ test.describe('TSLA Historical Data Range Investigation', () => {
     await expect(chartCard(page, 0)).toHaveAttribute('data-bars-count', /^[1-9]\d*$/, { timeout: 35000 });
     await expect(chartCard(page, 1)).toHaveAttribute('data-bars-count', /^[1-9]\d*$/, { timeout: 35000 });
     await page.waitForTimeout(500);
-    await page.screenshot({ path: 'chart_tsla_sep8.png' });
+    await page.screenshot({ path: testInfo.outputPath('chart_tsla_sep8.png') });
 
     // Inspect the actual data loaded in each chart
     const dataRanges = await page.evaluate(() => {
@@ -36,8 +36,15 @@ test.describe('TSLA Historical Data Range Investigation', () => {
     });
     console.log('DATA RANGES:', dataRanges);
 
-    // Chart 0 (5min) must have loaded deep history (not capped to 5 days / Sept 1)
-    expect(dataRanges[0].barCount).toBeGreaterThan(800);
+    // Chart 0 (5min) opens on the selected day plus context (see initialCandleLimit) and loads older
+    // bars as you scroll back, well past 5 days / Sept 1.
+    expect(dataRanges[0].barCount).toBeGreaterThan(300);
+    await expect(async () => {
+      await page.getByTestId('chart-container').first().evaluate((el: any) => {
+        el.__chart.timeScale().setVisibleLogicalRange({ from: 0, to: 100 });
+      });
+      expect(Number(await chartCard(page, 0).getAttribute('data-bars-count'))).toBeGreaterThan(800);
+    }).toPass({ timeout: 30000 });
     // Chart 1 (1D) must contain full daily history
     expect(dataRanges[1].barCount).toBeGreaterThan(300);
 
@@ -59,6 +66,6 @@ test.describe('TSLA Historical Data Range Investigation', () => {
     });
     console.log('DATA RANGE AFTER 1m:', rangeAfter1m);
 
-    await page.screenshot({ path: 'chart_tsla_1m.png' });
+    await page.screenshot({ path: testInfo.outputPath('chart_tsla_1m.png') });
   });
 });

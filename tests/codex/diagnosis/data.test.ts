@@ -41,7 +41,7 @@ it('DIAG 9: paused current 5m candle must not reveal the completed five-minute h
 it('DIAG 10: new symbol tick completion while playing must refresh the paused snapshot buffer',async()=>{
  vi.mocked(streamingClient.getCandles).mockResolvedValue(bars(100));
  let resolveTicks:any;
- vi.mocked(streamingClient.getTicks).mockImplementation(()=>new Promise(resolve=>{resolveTicks=resolve;}));
+ vi.mocked(streamingClient.getTicks).mockImplementation((_s,o)=>o?.direction==='desc'?Promise.resolve([]):new Promise(resolve=>{resolveTicks=resolve;}));
  usePlaybackStore.setState({currentTime:ms('2026-09-22 13:34:00'),isPaused:false});
  const hook=renderHook(()=>useChartData({...params,isReplayMode:true}));
  await act(async()=>{await Promise.resolve();});

@@ -364,7 +364,7 @@ function tradingDaysUpTo(endDate: string, count: number): string[] {
 /** Ticks within [startMs, endMs] (defaults: unbounded), ascending, limit/offset aware. */
 export function queryTicks(
   symbol: string,
-  opts: { startMs?: number; endMs?: number; limit?: number; offset?: number },
+  opts: { startMs?: number; endMs?: number; limit?: number; offset?: number; desc?: boolean },
 ): SyntheticTick[] {
   const startMs = opts.startMs ?? -Infinity;
   const endMs = opts.endMs ?? Infinity;
@@ -383,6 +383,7 @@ export function queryTicks(
   out.sort((a, b) => a.time.localeCompare(b.time));
   const offset = opts.offset ?? 0;
   const limit = opts.limit ?? out.length;
+  if (opts.desc) out.reverse();
   return out.slice(offset, offset + limit);
 }
 

@@ -37,7 +37,7 @@ test.describe('TEST-02: Playwright Multi-Asset Playback Synchronization', () => 
     await playBtn.click();
 
     // Replay should now be active (button flips to PAUSE)
-    await expect(page.getByRole('button', { name: /PAUSE/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^PAUSE$/ })).toBeVisible();
 
     // Let replay advance for 2 seconds
     await page.waitForTimeout(2000);

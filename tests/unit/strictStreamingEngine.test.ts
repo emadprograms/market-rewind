@@ -63,6 +63,14 @@ describe('Strict Single-DB Engine Enforcement (streaming.duckdb only)', () => {
     expect(fallbackUrl.searchParams.get('db')).toBe('streaming');
   });
 
+  it('returns [] on a timeout by default, and throws it when asked to', async () => {
+    vi.spyOn(global, 'fetch').mockImplementation(async () => {
+      throw new DOMException('timed out', 'TimeoutError');
+    });
+    await expect(client.getCandles('SPY', { timeframe: '1D' })).resolves.toEqual([]);
+    await expect(client.getCandles('SPY', { timeframe: '1D', throwOnError: true })).rejects.toThrow('timed out');
+  });
+
   it('queries /api/streaming/symbols for strict single-DB symbol inventory', async () => {
     let requestedUrl = '';
     vi.spyOn(global, 'fetch').mockImplementation(async (url: any) => {
