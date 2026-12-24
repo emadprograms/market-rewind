@@ -1,9 +1,10 @@
-import React, { useRef, useEffect, useMemo } from 'react';
+import React, { useRef, useEffect, useMemo, useState } from 'react';
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
 import { formatDate } from '../lib/dateFormat';
 import { getTzForTicker } from '../lib/timezones';
 import type { MarketTick } from '../types';
-import { X, Activity } from 'lucide-react';
+import { tapeCsv } from '../lib/tapeCsv';
+import { X, Activity, Download } from 'lucide-react';
 
 /**
  * Positions within `bufferedTicks` belonging to the displayed symbol, in order.
@@ -69,9 +70,10 @@ export function TimeAndSales({ isOpen, onClose, symbol }: TimeAndSalesProps) {
   // Executed trades up to currentTickIndex strictly matching displaySymbol (RENDER-04).
   // The index is rebuilt only when the buffer or symbol changes; per frame this is a
   // binary search plus a bounded slice, so cost no longer scales with buffer size.
+  const [allSymbols, setAllSymbols] = useState(false);
   const tapeIndex = useMemo(
-    () => buildTapeIndex(bufferedTicks, displaySymbol || ''),
-    [bufferedTicks, displaySymbol],
+    () => buildTapeIndex(bufferedTicks, allSymbols ? 'LIVE' : displaySymbol || ''),
+    [bufferedTicks, displaySymbol, allSymbols],
   );
 
   const maxDisplay = 80;
@@ -99,6 +101,20 @@ export function TimeAndSales({ isOpen, onClose, symbol }: TimeAndSalesProps) {
     ? latestTickBySymbol?.[displaySymbol.toUpperCase()] ||
       (currentTick?.symbol?.toUpperCase() === displaySymbol.toUpperCase() ? currentTick : null)
     : currentTick;
+
+  // Only what the replay has reached: the export must not hold prices from the future either.
+  const exportCsv = () => {
+    const rows = tapeIndex.positions.slice(0, executedCount).map((i) => bufferedTicks[i]);
+    const day = formatDate(isoToMs(rows[rows.length - 1].time), 'en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+    const url = URL.createObjectURL(new Blob([tapeCsv(rows)], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tape-${allSymbols ? 'all' : displaySymbol}-${day}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
 
   const formatTapeTime = (isoTime: string) => {
     const ms = isoToMs(isoTime);
@@ -146,8 +162,32 @@ export function TimeAndSales({ isOpen, onClose, symbol }: TimeAndSalesProps) {
             padding: '2px 4px',
             borderRadius: '2px',
             fontWeight: 700,
-          }}>{displaySymbol}</span>
+          }}>{allSymbols ? 'ALL' : displaySymbol}</span>
         </div>
+        <button
+          type="button"
+          data-testid="tape-all-symbols"
+          aria-pressed={allSymbols}
+          onClick={() => setAllSymbols((on) => !on)}
+          title={allSymbols ? `Show ${displaySymbol} only` : 'Show every loaded symbol together'}
+          style={{
+            marginLeft: 'auto', background: allSymbols ? 'rgba(41, 98, 255, 0.25)' : 'transparent', border: '1px solid #2a2e39',
+            borderRadius: '3px', color: allSymbols ? '#d1d4dc' : '#787b86', cursor: 'pointer', fontSize: '9px', padding: '2px 5px',
+          }}
+        >
+          ALL
+        </button>
+        <button
+          type="button"
+          data-testid="tape-export"
+          disabled={executedCount === 0}
+          onClick={exportCsv}
+          aria-label="Export the tape so far as CSV"
+          title="Export the tape so far as CSV"
+          style={{ background: 'transparent', border: 'none', color: '#787b86', cursor: executedCount === 0 ? 'default' : 'pointer', padding: '2px 4px' }}
+        >
+          <Download size={13} />
+        </button>
         <button 
           onClick={onClose}
           style={{
@@ -177,7 +217,7 @@ export function TimeAndSales({ isOpen, onClose, symbol }: TimeAndSalesProps) {
         <div>TIME</div>
         <div style={{ textAlign: 'right' }}>PRICE</div>
         <div style={{ textAlign: 'right' }}>SIZE</div>
-        <div style={{ textAlign: 'right' }}>B/A</div>
+        <div style={{ textAlign: 'right' }}>{allSymbols ? 'SYM' : 'B/A'}</div>
       </div>
 
       {/* Tape Rows */}
@@ -201,7 +241,11 @@ export function TimeAndSales({ isOpen, onClose, symbol }: TimeAndSalesProps) {
           </div>
         ) : (
           visibleTicks.map((tick, relIdx) => {
-            const prevTick = relIdx > 0 ? visibleTicks[relIdx - 1] : null;
+            // Up or down against the same symbol's previous print, not another stock's price.
+            let prevTick: MarketTick | null = null;
+            for (let i = relIdx - 1; i >= 0 && !prevTick; i--) {
+              if (!allSymbols || visibleTicks[i].symbol === tick.symbol) prevTick = visibleTicks[i];
+            }
             const isUptick = prevTick ? tick.price >= prevTick.price : true;
             const isActive = relIdx === visibleTicks.length - 1;
 
@@ -225,7 +269,7 @@ export function TimeAndSales({ isOpen, onClose, symbol }: TimeAndSalesProps) {
                 <div style={{ textAlign: 'right', fontWeight: 600 }}>{tick.price.toFixed(2)}</div>
                 <div style={{ textAlign: 'right', color: '#d1d4dc' }}>{Math.round(tick.volume || 1)}</div>
                 <div style={{ textAlign: 'right', color: '#787b86', fontSize: '9px' }}>
-                  {tick.bid ? tick.bid.toFixed(1) : '-'}/{tick.ask ? tick.ask.toFixed(1) : '-'}
+                  {allSymbols ? tick.symbol : `${tick.bid ? tick.bid.toFixed(1) : '-'}/${tick.ask ? tick.ask.toFixed(1) : '-'}`}
                 </div>
               </div>
             );

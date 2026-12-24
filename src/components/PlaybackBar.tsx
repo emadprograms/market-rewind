@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Play, Pause, SkipForward, SkipBack, RotateCcw, ListFilter, ArrowRight } from 'lucide-react';
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
@@ -23,6 +23,25 @@ interface PlaybackBarProps {
 
 /** Built once: `Number#toLocaleString(undefined, opts)` constructs a NumberFormat per call. */
 const PNL_FORMAT = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Width of an "HH:MM" label (9px JetBrains Mono) and the smallest gap between two of them, in px. */
+const LABEL_PX = 27;
+const LABEL_GAP_PX = 4;
+
+/**
+ * The slider marks whose time label has room on a track `width` px wide. The start, 09:30 and the
+ * end come first; the rest fill in where they do not touch. Unmeasured (0) shows all of them.
+ */
+export function labelsThatFit(marks: readonly { timeMs: number; percent: number; isMajor: boolean }[], width: number): Set<number> {
+  if (width <= 0) return new Set(marks.map((m) => m.timeMs));
+  const shown: { timeMs: number; left: number }[] = [];
+  for (const mark of [...marks.filter((m) => m.isMajor), ...marks.filter((m) => !m.isMajor)]) {
+    const x = (mark.percent / 100) * width;
+    const left = mark.percent === 0 ? 0 : mark.percent === 100 ? width - LABEL_PX : x - LABEL_PX / 2;
+    if (mark.isMajor || shown.every((s) => Math.abs(s.left - left) >= LABEL_PX + LABEL_GAP_PX)) shown.push({ timeMs: mark.timeMs, left });
+  }
+  return new Set(shown.map((s) => s.timeMs));
+}
 
 export function PlaybackBar({
   totalRealized,
@@ -161,7 +180,7 @@ export function PlaybackBar({
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverPercent, setHoverPercent] = useState<number>(0);
   const [isHovering, setIsHovering] = useState<boolean>(false);
-  const trackRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
 
   const timelineMarks = useMemo(() => {
     if (minTime === null || maxTime === null || minTime >= maxTime) return [];
@@ -274,6 +293,19 @@ export function PlaybackBar({
 
     return marks;
   }, [minTime, maxTime, sessionTicker]);
+
+  // The track's real width decides which time labels fit. Zero until it is measured.
+  // Held in state because the track is not on the page until the session has loaded.
+  const [trackWidth, setTrackWidth] = useState(0);
+  const [trackEl, setTrackEl] = useState<HTMLDivElement | null>(null);
+  const attachTrack = useCallback((el: HTMLDivElement | null) => { trackRef.current = el; setTrackEl(el); }, []);
+  useEffect(() => {
+    if (!trackEl || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setTrackWidth(trackEl.clientWidth));
+    observer.observe(trackEl);
+    return () => observer.disconnect();
+  }, [trackEl]);
+  const visibleLabels = useMemo(() => labelsThatFit(timelineMarks, trackWidth), [timelineMarks, trackWidth]);
 
   const handleTrackMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!trackRef.current || minTime === null || maxTime === null || minTime >= maxTime) return;
@@ -570,7 +602,7 @@ export function PlaybackBar({
         >
           {/* Main Scrubber Track Wrapper with Markers & Hover Tooltip */}
           <div
-            ref={trackRef}
+            ref={attachTrack}
             className="playback-scrubber-wrapper"
             style={{
               display: 'flex',
@@ -578,7 +610,7 @@ export function PlaybackBar({
               justifyContent: 'center',
               flex: 1,
               position: 'relative',
-              minWidth: '320px', // below this the time labels run into each other
+              minWidth: '320px', // below this 08:30 and 09:30 run into each other
               padding: '2px 0',
             }}
             onMouseEnter={() => setIsHovering(true)}
@@ -672,7 +704,7 @@ export function PlaybackBar({
                   style={{
                     position: 'absolute',
                     left: `${mark.percent}%`,
-                    top: mark.isStaggered ? '5px' : '0px',
+                    top: mark.isStaggered && trackWidth === 0 ? '5px' : '0px',
                     transform: mark.percent === 0 ? 'none' : mark.percent === 100 ? 'translateX(-100%)' : 'translateX(-50%)',
                     display: 'flex',
                     flexDirection: 'column',
@@ -687,12 +719,12 @@ export function PlaybackBar({
                   <span
                     style={{
                       width: mark.isKeyMilestone ? '2px' : '1px',
-                      height: mark.isStaggered ? '5px' : '3px',
+                      height: mark.isStaggered && trackWidth === 0 ? '5px' : '3px',
                       backgroundColor: mark.color || (mark.isMajor ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.2)'),
                       marginBottom: '1px',
                     }}
                   />
-                  <span>{mark.label}</span>
+                  {visibleLabels.has(mark.timeMs) && <span data-testid="timeline-label">{mark.label}</span>}
                 </div>
               ))}
             </div>

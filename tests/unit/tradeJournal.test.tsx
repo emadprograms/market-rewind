@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import React from 'react';
 import { render, fireEvent } from '@testing-library/react';
-import { journalRows, journalCsv } from '../../src/lib/tradeJournal';
+import { journalRows, journalCsv, journalStats } from '../../src/lib/tradeJournal';
 import { useJournalStore } from '../../src/store/useJournalStore';
 import { JournalPanel } from '../../src/components/tradeDesk/JournalPanel';
 
@@ -37,8 +37,8 @@ describe('journalRows', () => {
   });
   it('CSV gives New York times', () => {
     const csv = journalCsv(journalRows(state, '2026-12-17'));
-    expect(csv.split('\n')[0]).toBe('Date,Symbol,Direction,Size,Entry time (ET),Entry,Stop,Exit time (ET),Exit,PnL,RR');
-    expect(csv.split('\n')[1]).toBe('2026-12-17,NVDA,LONG,10,09:35:00,130,129.5,09:45:00,131.5,15.00,3.00');
+    expect(csv.split('\n')[0]).toBe('Date,Symbol,Direction,Size,Entry time (ET),Entry,Stop,Exit time (ET),Exit,PnL,RR,Note');
+    expect(csv.split('\n')[1]).toBe('2026-12-17,NVDA,LONG,10,09:35:00,130,129.5,09:45:00,131.5,15.00,3.00,');
   });
 });
 
@@ -71,5 +71,47 @@ describe('useJournalStore', () => {
     fireEvent.click(getByTestId('journal-clear'));
     expect(queryAllByTestId('journal-row')).toHaveLength(0);
     confirm.mockRestore();
+  });
+});
+
+describe('totals, notes and all days', () => {
+  const row = (date: string, pnl: number, rr: number | null, key = `${date}|${pnl}`) =>
+    ({ key, date, symbol: 'NVDA', direction: 'LONG', size: 1, entryMs: ms(`${date}T15:00:00Z`), entryPrice: 1, exitMs: 0, exitPrice: 1, stopPrice: null, pnl, rr }) as any;
+  beforeEach(() => {
+    localStorage.clear();
+    useJournalStore.setState({ byDate: {}, currentDate: '2026-12-17' });
+  });
+
+  it('works out the totals; a flat trade is neither a win nor a loss', () => {
+    expect(journalStats([row('2026-12-17', 30, 2), row('2026-12-17', -10, -1), row('2026-12-17', 10, null), row('2026-12-17', 0, null)])).toEqual({
+      trades: 4, wins: 2, losses: 1, winRate: 0.5, total: 30, averageWin: 20, averageLoss: -10, averageRr: 0.5, tradesWithRr: 2,
+    });
+    expect(journalStats([])).toMatchObject({ winRate: null, averageWin: null, averageRr: null });
+  });
+
+  it('keeps a note when the account is read again, and exports it safely', () => {
+    const rows = journalRows(state, '2026-12-17');
+    useJournalStore.getState().record(rows);
+    useJournalStore.getState().setCurrentDate('2026-12-17');
+    const { getByTestId } = render(<JournalPanel />);
+    fireEvent.change(getByTestId('journal-note'), { target: { value: '=chased, late' } });
+    fireEvent.blur(getByTestId('journal-note'));
+    useJournalStore.getState().record(rows);
+    const saved = useJournalStore.getState().byDate['2026-12-17'];
+    expect(saved[0].note).toBe('=chased, late');
+    expect(journalCsv(saved)).toContain(`,"'=chased, late"`);
+    useJournalStore.getState().setNote('2026-12-17', saved[0].key, '  ');
+    expect('note' in useJournalStore.getState().byDate['2026-12-17'][0]).toBe(false);
+  });
+
+  it('All days adds up every day, latest first, and cannot clear a day', () => {
+    useJournalStore.getState().record([row('2026-12-16', 5, null), row('2026-12-17', -2, null)]);
+    const { getByTestId, getAllByTestId, queryByTestId } = render(<JournalPanel />);
+    expect(getByTestId('journal-total').textContent).toBe('-2.00');
+    fireEvent.change(getByTestId('journal-period'), { target: { value: 'all' } });
+    expect(getByTestId('journal-total').textContent).toBe('3.00');
+    expect(getByTestId('journal-winrate').textContent).toBe('50% (1 of 2)');
+    expect(getAllByTestId('journal-date').map((d) => d.textContent)).toEqual(['2026-12-17', '2026-12-16']);
+    expect(queryByTestId('journal-clear')).toBeNull();
   });
 });

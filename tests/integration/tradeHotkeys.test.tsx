@@ -21,6 +21,8 @@ describe('tradeKeyFor', () => {
     expect(k('KeyS')).toBe('sellHalf');
     expect(k('KeyB')).toBe('breakeven');
     expect(k('KeyF', { shiftKey: true })).toBe('closeAll');
+    expect(k('KeyX', { shiftKey: true })).toBe('flatten');
+    expect(k('KeyX')).toBeNull();
   });
   it('ignores other chords', () => {
     expect(k('KeyF')).toBeNull();
@@ -101,6 +103,31 @@ describe('useTradeManager hotkey commands', () => {
     expect(report.closed).toBeGreaterThan(0);
     advance(20_000);
     expect(useAccountStore.getState().state.positions.filter((p) => p.state === 'OPEN')).toHaveLength(0);
+  });
+
+  it('flattens everything: closes positions, cancels resting orders, and says what is already filling', () => {
+    const { result } = mount();
+    const { openPosition } = useAccountStore.getState();
+    const size = BTCUSD_RULES.minSize;
+    act(() => {
+      openPosition({ symbol: SYMBOL, side: 'BUY', size, stopLoss: 95 });
+      openPosition({ symbol: SYMBOL, side: 'BUY', type: 'LIMIT', level: 90, size });
+    });
+    advance(5_000);
+    act(() => { openPosition({ symbol: SYMBOL, side: 'BUY', size }); }); // sent just now, not filled yet
+    let report: any;
+    act(() => { report = result.current.flattenEverything(); });
+    expect(report).toMatchObject({ closed: 1, cancelled: 1 });
+    expect(report.message).toBe('Closing 1 position. Cancelling 1 resting order. 1 order is already filling and may still open a position.');
+    advance(20_000);
+    const { orders, positions } = useAccountStore.getState().state;
+    expect(orders.find((o) => o.type === 'LIMIT')!.state).toBe('CANCELLED');
+    expect(positions.map((p) => p.state)).toEqual(['CLOSED', 'OPEN']);
+
+    act(() => { result.current.flattenEverything(); });
+    advance(40_000);
+    act(() => { report = result.current.flattenEverything(); });
+    expect(report.message).toBe('No open positions or resting orders.');
   });
 });
 

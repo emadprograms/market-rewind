@@ -14,6 +14,7 @@ interface JournalState {
   /** Add or update rows (matched by key) for their date. */
   record: (rows: JournalRow[]) => void;
   clearDate: (date: string) => void;
+  setNote: (date: string, key: string, note: string) => void;
 }
 
 export const useJournalStore = create<JournalState>()(
@@ -27,7 +28,10 @@ export const useJournalStore = create<JournalState>()(
           if (rows.length === 0) return state;
           let changed = false;
           const byDate = { ...state.byDate };
-          for (const row of rows) {
+          for (const read of rows) {
+            // Rows are re-read from the account on every change, and the account has no notes.
+            const note = state.byDate[read.date]?.find((r) => r.key === read.key)?.note;
+            const row = note ? { ...read, note } : read;
             const list = byDate[row.date] ? [...byDate[row.date]] : [];
             const i = list.findIndex((r) => r.key === row.key);
             if (i === -1) {
@@ -47,6 +51,22 @@ export const useJournalStore = create<JournalState>()(
           const byDate = { ...state.byDate };
           delete byDate[date];
           return { byDate };
+        }),
+      setNote: (date, key, note) =>
+        set((state) => {
+          const list = state.byDate[date];
+          if (!list) return state;
+          const text = note.trim();
+          return {
+            byDate: {
+              ...state.byDate,
+              [date]: list.map((r) => {
+                if (r.key !== key) return r;
+                const { note: _old, ...rest } = r;
+                return text ? { ...rest, note: text } : rest;
+              }),
+            },
+          };
         }),
     }),
     {

@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Maximize2, Minimize2, Search, ChevronDown, Clock, Minus, Square, Trash2, Settings } from 'lucide-react';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { EMA_LINES, VWAP_COLOR } from '../lib/IndicatorPlugin';
 import { BORDER_COLORS, DrawType, GroupColor, Timeframe } from '../types';
 
 interface ChartHeaderProps {
@@ -36,6 +38,10 @@ export function ChartHeader({
   const [isGroupOpen, setIsGroupOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [tickerSearch, setTickerSearch] = useState('');
+  const showVwap = useWorkspaceStore((s) => s.showVwap);
+  const setShowVwap = useWorkspaceStore((s) => s.setShowVwap);
+  const showEma = useWorkspaceStore((s) => s.showEma);
+  const setShowEma = useWorkspaceStore((s) => s.setShowEma);
 
   const tickerRef = useRef<HTMLDivElement>(null);
   const tfRef = useRef<HTMLDivElement>(null);
@@ -224,6 +230,34 @@ export function ChartHeader({
                 >
                   <span>Volume Profile (VP)</span>
                   <div className={`switch-track ${showVP ? 'active' : ''}`} style={{ zoom: 0.8 }}>
+                    <div className="switch-thumb" />
+                  </div>
+                </div>
+                <div
+                  data-testid="toggle-vwap"
+                  className={`dropdown-item ${showVwap ? 'active' : ''}`}
+                  title="All charts. From 09:30, weighted by price updates: the data has no share volume, so it differs from an exchange VWAP. Not drawn on 1D."
+                  onClick={() => {
+                    setShowVwap(!showVwap);
+                    setIsSettingsOpen(false);
+                  }}
+                >
+                  <span style={{ color: VWAP_COLOR }}>VWAP</span>
+                  <div className={`switch-track ${showVwap ? 'active' : ''}`} style={{ zoom: 0.8 }}>
+                    <div className="switch-thumb" />
+                  </div>
+                </div>
+                <div
+                  data-testid="toggle-ema"
+                  className={`dropdown-item ${showEma ? 'active' : ''}`}
+                  title="All charts. Exponential averages of the candles shown on each chart."
+                  onClick={() => {
+                    setShowEma(!showEma);
+                    setIsSettingsOpen(false);
+                  }}
+                >
+                  <span>EMA {EMA_LINES.map((l, i) => <React.Fragment key={l.period}>{i > 0 && ' / '}<span style={{ color: l.color }}>{l.period}</span></React.Fragment>)}</span>
+                  <div className={`switch-track ${showEma ? 'active' : ''}`} style={{ zoom: 0.8 }}>
                     <div className="switch-thumb" />
                   </div>
                 </div>

@@ -3,7 +3,7 @@ import type { ISeriesApi, IPriceLine } from 'lightweight-charts';
 import { streamingClient } from '../../lib/streamingClient';
 import { usePlaybackStore, isoToMs } from '../../store/usePlaybackStore';
 import { getUtcTimeFromEt } from '../../lib/timezones';
-import type { RawBar } from '../../types';
+import type { MarketTick, RawBar } from '../../types';
 
 /**
  * Yesterday's high, low and close (regular hours) and today's 09:30 open, drawn on every chart
@@ -51,6 +51,17 @@ export function openingBar(bars: RawBar[] | null | undefined, date: string): Raw
   return null;
 }
 
+/**
+ * The first price at or after 09:30 ET on `date`, from the tape. Only the session's own stocks have
+ * 1-minute bars in the store; one picked on a chart later has just its ticks.
+ */
+export function openingTickPrice(ticks: MarketTick[] | null | undefined, date: string): number | null {
+  if (!ticks || !date) return null;
+  const openMs = isoToMs(getUtcTimeFromEt(date, '09:30'));
+  const first = ticks.find((t) => isoToMs(t.time) >= openMs);
+  return first && isoToMs(first.time) < openMs + 7 * 3600 * 1000 ? first.price : null;
+}
+
 export function useDayLevels({
   priceSeriesRef,
   isHydrated,
@@ -94,7 +105,11 @@ export function useDayLevels({
   const openMs = useMemo(() => (selectedDate ? isoToMs(getUtcTimeFromEt(selectedDate, '09:30')) : Infinity), [selectedDate]);
   const pastOpen = usePlaybackStore((s) => s.currentTime !== null && s.currentTime >= openMs);
   const symbolBars = usePlaybackStore((s) => s.barsBySymbol[sym]);
-  const todayOpen = useMemo(() => (pastOpen ? openingBar(symbolBars, selectedDate)?.open ?? null : null), [pastOpen, symbolBars, selectedDate]);
+  const symbolTicks = usePlaybackStore((s) => s.ticksBySymbol?.[sym]);
+  const todayOpen = useMemo(
+    () => (pastOpen ? openingBar(symbolBars, selectedDate)?.open ?? openingTickPrice(symbolTicks, selectedDate) : null),
+    [pastOpen, symbolBars, symbolTicks, selectedDate],
+  );
 
   const linesRef = useRef<{ series: ISeriesApi<'Candlestick'>; lines: IPriceLine[] } | null>(null);
 

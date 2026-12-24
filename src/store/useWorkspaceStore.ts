@@ -13,6 +13,11 @@ interface WorkspaceState {
   pauseAtLevels: boolean;
   /** Your usual dollar risk per trade, for sizing on the order ticket (null = not set). */
   riskPerTrade: number | null;
+  /** VWAP and EMA lines on the charts. */
+  showVwap: boolean;
+  showEma: boolean;
+  /** Distance of the ticket's ATR stop, in ATRs. */
+  atrMultiple: number;
 
   // Actions
   setSelectedId: (id: string) => void;
@@ -23,6 +28,9 @@ interface WorkspaceState {
   cycleTheme: () => void;
   setPauseAtLevels: (on: boolean) => void;
   setRiskPerTrade: (dollars: number | null) => void;
+  setShowVwap: (on: boolean) => void;
+  setShowEma: (on: boolean) => void;
+  setAtrMultiple: (multiple: number) => void;
 }
 
 const validateTicker = (ticker: string): string => {
@@ -48,6 +56,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       pauseAtLevels: true,
       riskPerTrade: null,
       setRiskPerTrade: (dollars) => set({ riskPerTrade: dollars }),
+      showVwap: false,
+      showEma: false,
+      atrMultiple: 1.5, // the trading terminal's default
+      setShowVwap: (on) => set({ showVwap: on }),
+      setShowEma: (on) => set({ showEma: on }),
+      setAtrMultiple: (multiple) => set({ atrMultiple: multiple }),
 
       setPauseAtLevels: (on) => set({ pauseAtLevels: on }),
       setSelectedId: (id) => set({ selectedId: id }),
@@ -126,7 +140,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: 'workspace-storage', // unique name for localStorage key
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, pauseAtLevels: state.pauseAtLevels, riskPerTrade: state.riskPerTrade }),
+      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, pauseAtLevels: state.pauseAtLevels, riskPerTrade: state.riskPerTrade, showVwap: state.showVwap, showEma: state.showEma, atrMultiple: state.atrMultiple }),
     }
   )
 );

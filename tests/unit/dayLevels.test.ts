@@ -64,6 +64,16 @@ describe('useDayLevels', () => {
     await waitFor(() => expect(titles()).toEqual(['Y High 123.5', 'Y Low 120.5', 'Y Close 122.92']));
   });
 
+  it('takes the open from the ticks for a stock without 1-minute bars (picked on a chart later)', async () => {
+    const tick = (t: string, price: number) => ({ time: `2026-12-17 ${t}`, price, volume: 1, symbol: 'TSLA' }) as any;
+    usePlaybackStore.setState({
+      ticksBySymbol: { TSLA: [tick('14:29:59.900', 390), tick('14:30:00.250', 401.5), tick('14:30:01', 402)] },
+      currentTime: new Date('2026-12-17T14:31:00Z').getTime(),
+    });
+    renderHook(() => useDayLevels({ priceSeriesRef: { current: series }, isHydrated: true, ticker: 'TSLA', selectedDate: '2026-12-17' }));
+    await waitFor(() => expect(titles()).toContain('Open 401.5'));
+  });
+
   it('draws nothing until the chart is ready, and removes its lines when unmounted', async () => {
     const { rerender, unmount } = renderHook(
       ({ ready }) => useDayLevels({ priceSeriesRef: { current: series }, isHydrated: ready, ticker: 'NVDA', selectedDate: '2026-12-17' }),

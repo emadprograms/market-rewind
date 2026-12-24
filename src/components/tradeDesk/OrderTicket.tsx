@@ -5,6 +5,8 @@ import { ORDER_TYPE_COPY, SIMULATED_ACCOUNT_LABEL, ticketModel } from '../../lib
 import type { Side } from '../../lib/orderSimulator/types';
 import { riskView } from '../../lib/orderSimulator/riskSizing';
 import { useWorkspaceStore } from '../../store/useWorkspaceStore';
+import { useStopAtr } from '../../hooks/useStopAtr';
+import { atrStopPrice } from '../../lib/indicators';
 
 /**
  * SIM-UI-01 — the order ticket.
@@ -19,6 +21,7 @@ import { useWorkspaceStore } from '../../store/useWorkspaceStore';
 
 export interface OrderTicketProps {
   symbol: string;
+  selectedDate?: string;
   onSubmit: (input: {
     side: Side;
     type: 'MARKET' | 'LIMIT' | 'STOP';
@@ -80,7 +83,7 @@ function SideButton({
   );
 }
 
-export function OrderTicket({ symbol, onSubmit }: OrderTicketProps) {
+export function OrderTicket({ symbol, selectedDate = '', onSubmit }: OrderTicketProps) {
   const accountState = useAccountStore((s) => s.state);
   const [side, setSide] = useState<Side>('BUY');
   const [type, setType] = useState<'MARKET' | 'LIMIT' | 'STOP'>('MARKET');
@@ -92,6 +95,12 @@ export function OrderTicket({ symbol, onSubmit }: OrderTicketProps) {
   const riskPerTrade = useWorkspaceStore((s) => s.riskPerTrade);
   const setRiskPerTrade = useWorkspaceStore((s) => s.setRiskPerTrade);
   const [riskText, setRiskText] = useState(() => (riskPerTrade === null ? '' : String(riskPerTrade)));
+
+  const atrMultiple = useWorkspaceStore((s) => s.atrMultiple);
+  const setAtrMultiple = useWorkspaceStore((s) => s.setAtrMultiple);
+  const [atrText, setAtrText] = useState(() => String(atrMultiple));
+  const [protectionOpen, setProtectionOpen] = useState(false);
+  const atr = useStopAtr(symbol, selectedDate, accountState.nowMs);
 
   // An instrument with no configured rules gets NO rules. This previously fell back to BTCUSD_RULES,
   // which meant an untradeable symbol was still *displayed* with another instrument's price decimals
@@ -173,6 +182,15 @@ export function OrderTicket({ symbol, onSubmit }: OrderTicketProps) {
     riskDollars: parsed(riskText),
     size,
     rules,
+  });
+  const atrStop = atrStopPrice({
+    side,
+    entry: model.levelRequired ? level : side === 'BUY' ? model.ask : model.bid,
+    atr,
+    multiple: atrMultiple,
+    spread: model.spread,
+    tickSize: rules.tickSize,
+    decimals,
   });
   const money = (n: number) => '$' + n.toFixed(2);
 
@@ -286,7 +304,7 @@ export function OrderTicket({ symbol, onSubmit }: OrderTicketProps) {
         )}
       </div>
 
-      <details>
+      <details open={protectionOpen} onToggle={(e) => setProtectionOpen(e.currentTarget.open)}>
         <summary style={{ fontSize: '11px', color: '#94a3b8', cursor: 'pointer' }}>
           Protection (optional — off by default)
         </summary>
@@ -365,7 +383,46 @@ export function OrderTicket({ symbol, onSubmit }: OrderTicketProps) {
             {risk.sharesForRisk === null ? 'Set risk and a stop loss' : 'Use ' + risk.sharesForRisk + ' shares'}
           </button>
         </div>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end' }}>
+          <div style={{ flex: 1 }}>
+            <label htmlFor="ticket-atr-multiple" style={labelStyle}>Stop distance (x ATR)</label>
+            <input
+              id="ticket-atr-multiple"
+              data-testid="ticket-atr-multiple"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step={0.1}
+              value={atrText}
+              onChange={(e) => {
+                setAtrText(e.target.value);
+                if (Number(e.target.value) > 0) setAtrMultiple(Number(e.target.value));
+              }}
+              style={fieldStyle}
+            />
+          </div>
+          <button
+            type="button"
+            data-testid="ticket-use-atr-stop"
+            disabled={atrStop === null}
+            title="5-minute ATR (14) from closed regular-hours candles, plus the spread"
+            onClick={() => { if (atrStop !== null) { setStopLossText(atrStop.toFixed(decimals)); setProtectionOpen(true); } }}
+            style={{
+              flex: 1,
+              background: atrStop === null ? 'transparent' : '#1e293b',
+              color: atrStop === null ? '#64748b' : '#e2e8f0',
+              border: '1px solid #334155',
+              borderRadius: '4px',
+              padding: '5px 0',
+              fontSize: '11px',
+              cursor: atrStop === null ? 'default' : 'pointer',
+            }}
+          >
+            {atrStop === null ? (atr === null ? 'No ATR yet' : 'No price yet') : 'Stop at ' + atrStop.toFixed(decimals)}
+          </button>
+        </div>
         <div style={{ fontSize: '11px', color: '#cbd5e1', display: 'flex', gap: '12px' }}>
+          <span>5m ATR: <strong data-testid="ticket-atr">{atr === null ? '—' : atr.toFixed(decimals)}</strong></span>
           <span>Risk at this size: <strong data-testid="ticket-risk-at-size">{risk.riskAtSize === null ? '—' : money(risk.riskAtSize)}</strong></span>
           <span>RR: <strong data-testid="ticket-rr">{risk.rr === null ? '—' : risk.rr.toFixed(2)}</strong></span>
         </div>

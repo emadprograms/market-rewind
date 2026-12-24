@@ -29,10 +29,12 @@ const TABS: { id: Tab; label: string }[] = [
 
 export interface TradeDeskProps {
   symbol: string;
+  /** The session date, for the ticket's ATR. */
+  selectedDate?: string;
   onClose: () => void;
 }
 
-export function TradeDesk({ symbol, onClose }: TradeDeskProps) {
+export function TradeDesk({ symbol, selectedDate = '', onClose }: TradeDeskProps) {
   const accountState = useAccountStore((s) => s.state);
   const [tab, setTab] = useState<Tab>('ticket');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
@@ -140,7 +142,7 @@ export function TradeDesk({ symbol, onClose }: TradeDeskProps) {
         aria-labelledby={`desk-tab-${tab}`}
         style={{ padding: '10px', overflowY: 'auto', flex: 1 }}
       >
-        {tab === 'ticket' && <OrderTicket symbol={symbol} onSubmit={submit} />}
+        {tab === 'ticket' && <OrderTicket symbol={symbol} selectedDate={selectedDate} onSubmit={submit} />}
         {tab === 'activity' && <ActivityPanel symbol={symbol} />}
         {tab === 'timeline' && <OrderTimelinePanel orderId={selectedOrderId} />}
         {tab === 'journal' && <JournalPanel />}

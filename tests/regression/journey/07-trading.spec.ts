@@ -5,11 +5,11 @@
  * live updates should reflect that change."
  *
  * Exercises the per-chart trading controls: opening longs/shorts, sizing,
- * adding to a position, partial & full closes, position flips, the trade badge,
+ * independent positions, closing one or all of them, the trade badge,
  * and the realized/unrealized PnL surfaced in the playback bar.
  */
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import {
   beginReplay,
   buyButton,
@@ -20,6 +20,8 @@ import {
   tradeBadge,
   openTrade,
   closeTrade,
+  pressPlay,
+  pressPause,
   readBadgePnL,
   readBadgeSize,
   readPlaybackPnL,
@@ -31,12 +33,6 @@ import {
 const TARGET = '2026-09-25';
 
 test.describe('JOURNEY 07 — Trading (buy / sell orders)', () => {
-  // ⚠️ EXPECTED TO CHANGE — v6.0 replaced netting with independent positions (SIM-ACCOUNT-03).
-  // The four tests below assert the old accumulation/flip behaviour, which no longer exists: a second
-  // BUY opens a second position rather than increasing one, and an opposite order does not close or
-  // flip the first. They cannot be updated honestly without running the browser suite, which was not
-  // available in the environment this change was made in. See 48-VERIFICATION.md §4.
-
   test('clicking BUY opens a long position and shows the trade badge', async ({ page }) => {
     const pageErrors = collectPageErrors(page);
     await beginReplay(page, { ticker: 'SPY', date: TARGET });
@@ -75,54 +71,75 @@ test.describe('JOURNEY 07 — Trading (buy / sell orders)', () => {
     expect(Math.abs(pnl)).toBeLessThan(1);
   });
 
-  test.fixme('clicking BUY twice adds to the long (size accumulates)', async ({ page }) => {
+  // Every order opens its own position (SIM-ACCOUNT-03): nothing is added up, reduced or flipped.
+  // The badge shows the latest one; the desk's Activity tab lists them all.
+  const positions = (page: Page) => page.getByTestId('activity-rows').getByTestId(/^row-/).filter({ hasText: /Close position/ });
+  const openActivity = async (page: Page) => {
+    await page.getByTestId('open-trade-desk').click();
+    await page.getByRole('tab', { name: 'Activity' }).click();
+  };
+  const order = async (page: Page, side: 'buy' | 'sell', size: number, openAfter: number) => {
+    await setTradeSize(page, 0, size);
+    await (side === 'buy' ? buyButton : sellButton)(page, 0).click();
+    await pressPlay(page);
+    await expect(positions(page)).toHaveCount(openAfter);
+    await pressPause(page);
+  };
+
+  test('clicking BUY twice opens two positions, each with its own size', async ({ page }) => {
     await beginReplay(page, { ticker: 'SPY', date: TARGET });
-
-    await setTradeSize(page, 0, 2);
-    await buyButton(page, 0).click();
-    expect(await readBadgeSize(page, 0)).toBe(2);
-
-    await buyButton(page, 0).click(); // +2 more
-    expect(await readBadgeSize(page, 0)).toBe(4);
+    await openActivity(page);
+    await order(page, 'buy', 2, 1);
+    await order(page, 'buy', 3, 2);
+    expect(await readBadgeSize(page, 0)).toBe(3);
   });
 
-  test.fixme('BUY then an equal SELL closes the position and clears the badge', async ({ page }) => {
+  test('an equal SELL opens a short next to the long instead of closing it', async ({ page }) => {
     await beginReplay(page, { ticker: 'SPY', date: TARGET });
+    await openActivity(page);
+    await order(page, 'buy', 3, 1);
+    await order(page, 'sell', 3, 2);
+    await expect(positions(page).filter({ hasText: /BUY|LONG/i })).toHaveCount(1);
+    await expect(positions(page).filter({ hasText: /SELL|SHORT/i })).toHaveCount(1);
+  });
 
-    await setTradeSize(page, 0, 3);
-    await buyButton(page, 0).click();
-    expect(await readBadgeSize(page, 0)).toBe(3);
+  test('closing the latest position leaves the earlier one at its full size', async ({ page }) => {
+    await beginReplay(page, { ticker: 'SPY', date: TARGET });
+    await openActivity(page);
+    await order(page, 'buy', 5, 1);
+    await order(page, 'sell', 2, 2);
+    expect(await readBadgeSize(page, 0)).toBe(2);
 
-    await sellButton(page, 0).click(); // close all 3
+    await tradeBadge(page, 0).locator('button:not([data-testid="badge-breakeven"])').click();
+    await pressPlay(page);
+    // The row stops offering "Close position" once the close is sent; the badge moves on when it fills.
+    await expect.poll(() => readBadgeSize(page, 0)).toBe(5);
+    await pressPause(page);
+    await expect(positions(page)).toHaveCount(1);
+  });
+
+  test('Alt+Shift+X closes every position and cancels a resting order', async ({ page }) => {
+    await beginReplay(page, { ticker: 'SPY', date: TARGET });
+    await openActivity(page);
+    await order(page, 'buy', 2, 1);
+    await order(page, 'sell', 5, 2);
+
+    await page.getByRole('tab', { name: 'Ticket' }).click();
+    await page.getByRole('radio', { name: 'Limit' }).click();
+    await page.locator('#ticket-level').fill('1');
+    await page.getByRole('button', { name: /Submit BUY LIMIT/ }).click();
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    await pressPlay(page);
+    await expect(page.getByTestId('activity-rows').getByRole('button', { name: /^Cancel BUY LIMIT/ })).toHaveCount(1);
+    await pressPause(page);
+
+    await chartCard(page, 0).click({ position: { x: 300, y: 300 } });
+    await page.keyboard.press('Alt+Shift+KeyX');
+    await expect(page.getByTestId('trade-hotkey-message')).toHaveText('Closing 2 positions. Cancelling 1 resting order.');
+    await pressPlay(page);
+    await expect(page.getByTestId('activity-rows').getByText('Closed', { exact: true })).toHaveCount(2);
+    await expect(page.getByTestId('activity-rows').getByText('Cancelled', { exact: true })).toHaveCount(1);
     await expect(tradeBadge(page, 0)).toHaveCount(0);
-  });
-
-  test.fixme('a partial opposite order reduces the remaining position size', async ({ page }) => {
-    await beginReplay(page, { ticker: 'SPY', date: TARGET });
-
-    await setTradeSize(page, 0, 5);
-    await buyButton(page, 0).click();
-    expect(await readBadgeSize(page, 0)).toBe(5);
-
-    // Sell 2 of the 5 -> 3 remain long.
-    await setTradeSize(page, 0, 2);
-    await sellButton(page, 0).click();
-    await expect(tradeBadge(page, 0)).toBeVisible();
-    expect(await readBadgeSize(page, 0)).toBe(3);
-  });
-
-  test.fixme('an opposite order larger than the position flips it to the other side', async ({ page }) => {
-    await beginReplay(page, { ticker: 'SPY', date: TARGET });
-
-    await setTradeSize(page, 0, 2);
-    await buyButton(page, 0).click(); // long 2
-    expect(await readBadgeSize(page, 0)).toBe(2);
-
-    await setTradeSize(page, 0, 5);
-    await sellButton(page, 0).click(); // close 2, flip short 3
-
-    await expect(tradeBadge(page, 0)).toBeVisible();
-    expect(await readBadgeSize(page, 0)).toBe(3);
   });
 
   test('the badge close (✕) button clears the active trade', async ({ page }) => {

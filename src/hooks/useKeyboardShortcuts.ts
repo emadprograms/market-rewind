@@ -14,16 +14,16 @@ interface UseKeyboardShortcutsParams {
   setTicker?: (ticker: string) => void;
   onToggleMaximize?: () => void;
   /** Trade hotkeys (selected chart only): Alt+Q buy, Alt+W buy half, Alt+A sell, Alt+S sell half,
-   *  Alt+B stop to breakeven, Alt+Shift+F close all. */
+   *  Alt+B stop to breakeven, Alt+Shift+F close all, Alt+Shift+X close all and cancel resting orders. */
   onTradeKey?: (action: TradeKeyAction) => void;
 }
 
-export type TradeKeyAction = 'buy' | 'buyHalf' | 'sell' | 'sellHalf' | 'breakeven' | 'closeAll';
+export type TradeKeyAction = 'buy' | 'buyHalf' | 'sell' | 'sellHalf' | 'breakeven' | 'closeAll' | 'flatten';
 
 /** The trade action for an Alt chord, by the key's position (works with Option on a Mac). */
 export function tradeKeyFor(e: Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'code'>): TradeKeyAction | null {
   if (!e.altKey || e.ctrlKey || e.metaKey) return null;
-  if (e.shiftKey) return e.code === 'KeyF' ? 'closeAll' : null;
+  if (e.shiftKey) return e.code === 'KeyF' ? 'closeAll' : e.code === 'KeyX' ? 'flatten' : null;
   switch (e.code) {
     case 'KeyQ': return 'buy';
     case 'KeyW': return 'buyHalf';

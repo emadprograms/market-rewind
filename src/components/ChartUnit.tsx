@@ -9,6 +9,7 @@ import { TradeControls } from './TradeControls';
 import { DrawingStatus } from './DrawingStatus';
 import { LevelLabelBar } from './LevelLabelBar';
 import { useDayLevels } from '../hooks/chart/useDayLevels';
+import { useIndicators } from '../hooks/chart/useIndicators';
 import { useLevelCloseAlert } from '../hooks/chart/useLevelCloseAlert';
 import type { TradeKeyAction } from '../hooks/useKeyboardShortcuts';
 import type { DrawingSelection } from '../hooks/chart/useChartDrawings';
@@ -164,6 +165,8 @@ export default function ChartUnit({
     selectedDate,
   });
 
+  useIndicators({ priceSeriesRef, isHydrated: chart.isHydrated, ticker: data.ticker, timeframe: data.timeframe, selectedDate });
+
   // 4c. Pause the replay when a candle closes past one of your levels
   const pauseAtLevels = useWorkspaceStore((s) => s.pauseAtLevels);
   const levelAlert = useLevelCloseAlert({
@@ -185,6 +188,7 @@ export default function ChartUnit({
   tradeKeyRef.current = (action: TradeKeyAction) => {
     if (action === 'breakeven') { setTradeMessage(trade.moveStopsToBreakeven().message); return; }
     if (action === 'closeAll') { setTradeMessage(trade.closeAllPositions().message); return; }
+    if (action === 'flatten') { setTradeMessage(trade.flattenEverything().message); return; }
     const type = action === 'buy' || action === 'buyHalf' ? 'long' : 'short';
     const result = trade.placeOrderSized(type, action === 'buyHalf' || action === 'sellHalf' ? 0.5 : 1);
     setTradeMessage(result.ok ? `${type === 'long' ? 'Buy' : 'Sell'} ${result.size} ${trade.symbol} at market sent.` : result.error);

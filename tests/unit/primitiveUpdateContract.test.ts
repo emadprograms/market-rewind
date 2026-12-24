@@ -28,7 +28,7 @@
  * symptom was visible even with an idle, empty chart.
  *
  * WHAT IS TESTED HERE
- *   1. Behavioural: real LWC + all six real plugins must SETTLE when driven idle.
+ *   1. Behavioural: real LWC + all seven real plugins must SETTLE when driven idle.
  *   2. Non-vacuous: a deliberately looping primitive must NOT settle, proving (1) can fail.
  *   3. Per-plugin: each plugin's updateAllViews must not invoke its requestUpdate.
  *   4. Each plugin must still request updates for genuine data changes.
@@ -44,6 +44,7 @@ import { SessionShadingPlugin } from '../../src/lib/SessionShading';
 import { HorizontalRayPlugin } from '../../src/lib/HorizontalRayPlugin';
 import { RectanglePlugin } from '../../src/lib/RectanglePlugin';
 import { BoundaryLinePlugin } from '../../src/lib/BoundaryLinePlugin';
+import { IndicatorPlugin } from '../../src/lib/IndicatorPlugin';
 
 // --------------------------------------------------------------------------- helpers
 
@@ -99,7 +100,7 @@ function driveFrames(n: number, scheduled: FrameRequestCallback[]): number[] {
   return perFrame;
 }
 
-/** Mirrors useChartPlugins: all six attach to every chart. */
+/** Every plugin a chart can hold: six from useChartPlugins, plus the indicators from useIndicators. */
 function attachAllPlugins(series: any) {
   series.attachPrimitive(new SessionShadingPlugin('1H', false));
   series.attachPrimitive(new VolumeProfilePlugin());
@@ -107,6 +108,9 @@ function attachAllPlugins(series: any) {
   series.attachPrimitive(new RectanglePlugin());
   series.attachPrimitive(new TradePlugin());
   series.attachPrimitive(new BoundaryLinePlugin(null));
+  const indicators = new IndicatorPlugin(() => null);
+  series.attachPrimitive(indicators);
+  indicators.setConfig({ showVwap: true, showEma: true, timeframe: '5min', date: '2026-12-23', ticks: [] });
 }
 
 /** Minimal stand-ins: `attached` only stores these. */
@@ -121,7 +125,7 @@ function attach(plugin: any, requestUpdate: () => void) {
 // ------------------------------------------------------------------------ behavioural
 
 describe('series primitives must not repaint the chart from inside a draw', () => {
-  it('real chart + all six real plugins settles when idle', () => {
+  it('real chart + all seven real plugins settles when idle', () => {
     const { scheduled } = installRafCounter();
     const container = makeContainer();
     const chart = createChart(container, { timeScale: { timeVisible: true } });
@@ -202,6 +206,18 @@ describe('each plugin: updateAllViews is inert, real changes still invalidate', 
     expect(requestUpdate).not.toHaveBeenCalled();
   });
 
+  it('IndicatorPlugin, which still asks for one when its settings change', () => {
+    const plugin = new IndicatorPlugin(() => null);
+    const requestUpdate = vi.fn();
+    attach(plugin, requestUpdate);
+    requestUpdate.mockClear();
+
+    plugin.updateAllViews();
+    expect(requestUpdate).not.toHaveBeenCalled();
+    plugin.setConfig({ showVwap: true, showEma: false, timeframe: '5min', date: '2026-12-23', ticks: [] });
+    expect(requestUpdate).toHaveBeenCalledTimes(1);
+  });
+
   it('BoundaryLinePlugin', () => {
     const plugin = new BoundaryLinePlugin(null);
     const requestUpdate = vi.fn();
@@ -246,7 +262,7 @@ describe('each plugin: updateAllViews is inert, real changes still invalidate', 
 // useChartPlugins attaches ALL of them to every chart -- so one missed plugin is enough
 // to pin an entire chart at 100% repaint. Every list in this file is written by hand,
 // which means adding a seventh plugin would silently reopen the bug: the behavioural
-// test above would still pass, because it only attaches the six it knows about.
+// test above would still pass, because it only attaches the ones it knows about.
 //
 // This test reads the source tree and fails if a new ISeriesPrimitive implementation
 // appears that no test here covers. The fix for a failure is to add the plugin to the
@@ -255,13 +271,14 @@ describe('enumeration guard: every ISeriesPrimitive implementation is covered ab
   const COVERED = [
     'BoundaryLinePlugin',
     'HorizontalRayPlugin',
+    'IndicatorPlugin',
     'RectanglePlugin',
     'SessionShadingPlugin',
     'TradePlugin',
     'VolumeProfilePlugin',
   ];
 
-  it('found the same six primitives in src/ that this file tests, and none extra', () => {
+  it('found the same seven primitives in src/ that this file tests, and none extra', () => {
     const files = execSync('grep -rl "implements ISeriesPrimitive<" src/', {
       cwd: path.resolve(__dirname, '../..'),
       encoding: 'utf-8',

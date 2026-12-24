@@ -291,6 +291,27 @@ export function useTradeManager({
     return { closed, message: `Closing ${closed} position${closed === 1 ? '' : 's'}.` };
   }, [onAccountChange]);
 
+  /**
+   * Close every open position and cancel every resting entry order, on every stock. An order that
+   * is already filling cannot be cancelled, so the message says it may still open a position.
+   */
+  const flattenEverything = useCallback((): { closed: number; cancelled: number; message: string } => {
+    const { state, cancelOrder } = useAccountStore.getState();
+    const entries = state.orders.filter((o) => o.purpose === 'ENTRY');
+    const resting = entries.filter((o) => o.type !== 'MARKET' && ['SUBMITTED', 'ACCEPTED', 'WORKING'].includes(o.state));
+    const filling = entries.filter((o) => o.state === 'TRIGGERED' || (o.type === 'MARKET' && ['SUBMITTED', 'ACCEPTED', 'WORKING'].includes(o.state))).length;
+    const cancelled = resting.filter((o) => cancelOrder(o.orderId).ok).length;
+    const hasOpen = state.positions.some((p) => p.state === 'OPEN' && p.openSize > 0);
+    const close = hasOpen ? closeAllPositions() : { closed: 0, message: '' };
+    if (cancelled > 0) onAccountChange?.();
+    const parts = [
+      close.message,
+      cancelled > 0 ? `Cancelling ${cancelled} resting order${cancelled === 1 ? '' : 's'}.` : '',
+      filling > 0 ? `${filling} order${filling === 1 ? ' is' : 's are'} already filling and may still open a position.` : '',
+    ].filter(Boolean);
+    return { closed: close.closed, cancelled, message: parts.join(' ') || 'No open positions or resting orders.' };
+  }, [closeAllPositions, onAccountChange]);
+
   /** Drag-to-amend: route a moved stop or target through an engine amendment. */
   const amendProtection = useCallback(
     (kind: 'sl' | 'tp', level: number) => {
@@ -330,6 +351,7 @@ export function useTradeManager({
     placeOrderSized,
     moveStopsToBreakeven,
     closeAllPositions,
+    flattenEverything,
     // new, identity-addressed surface
     openPositions,
     closePosition,

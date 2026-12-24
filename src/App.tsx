@@ -247,6 +247,7 @@ export default function App() {
           {isDeskOpen && (
             <TradeDesk
               symbol={(activeChartTicker || sessionTicker || '').toUpperCase()}
+              selectedDate={selectedDate}
               onClose={() => setIsDeskOpen(false)}
             />
           )}
