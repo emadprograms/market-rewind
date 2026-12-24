@@ -11,6 +11,8 @@ interface WorkspaceState {
   theme: 'light' | 'dark' | 'oled';
   /** Pause the replay when a candle closes past one of your levels. */
   pauseAtLevels: boolean;
+  /** Your usual dollar risk per trade, for sizing on the order ticket (null = not set). */
+  riskPerTrade: number | null;
 
   // Actions
   setSelectedId: (id: string) => void;
@@ -20,6 +22,7 @@ interface WorkspaceState {
   setTimeframe: (id: string, tf: import('../types').Timeframe) => void;
   cycleTheme: () => void;
   setPauseAtLevels: (on: boolean) => void;
+  setRiskPerTrade: (dollars: number | null) => void;
 }
 
 const validateTicker = (ticker: string): string => {
@@ -43,6 +46,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       timeframes: {},
       theme: 'oled',
       pauseAtLevels: true,
+      riskPerTrade: null,
+      setRiskPerTrade: (dollars) => set({ riskPerTrade: dollars }),
 
       setPauseAtLevels: (on) => set({ pauseAtLevels: on }),
       setSelectedId: (id) => set({ selectedId: id }),
@@ -121,7 +126,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: 'workspace-storage', // unique name for localStorage key
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, pauseAtLevels: state.pauseAtLevels }),
+      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, pauseAtLevels: state.pauseAtLevels, riskPerTrade: state.riskPerTrade }),
     }
   )
 );

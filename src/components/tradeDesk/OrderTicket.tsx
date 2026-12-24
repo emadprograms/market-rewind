@@ -3,6 +3,8 @@ import { useAccountStore } from '../../store/useAccountStore';
 import { TRADEABLE_INSTRUMENTS, createInstrumentRegistry, trainingProfile } from '../../lib/orderSimulator/profiles';
 import { ORDER_TYPE_COPY, SIMULATED_ACCOUNT_LABEL, ticketModel } from '../../lib/orderSimulator/uiViewModels';
 import type { Side } from '../../lib/orderSimulator/types';
+import { riskView } from '../../lib/orderSimulator/riskSizing';
+import { useWorkspaceStore } from '../../store/useWorkspaceStore';
 
 /**
  * SIM-UI-01 — the order ticket.
@@ -87,6 +89,9 @@ export function OrderTicket({ symbol, onSubmit }: OrderTicketProps) {
   const [stopLossText, setStopLossText] = useState('');
   const [takeProfitText, setTakeProfitText] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const riskPerTrade = useWorkspaceStore((s) => s.riskPerTrade);
+  const setRiskPerTrade = useWorkspaceStore((s) => s.setRiskPerTrade);
+  const [riskText, setRiskText] = useState(() => (riskPerTrade === null ? '' : String(riskPerTrade)));
 
   // An instrument with no configured rules gets NO rules. This previously fell back to BTCUSD_RULES,
   // which meant an untradeable symbol was still *displayed* with another instrument's price decimals
@@ -158,6 +163,18 @@ export function OrderTicket({ symbol, onSubmit }: OrderTicketProps) {
   });
 
   const decimals = model.priceDecimals;
+
+  const parsed = (text: string) => (text.trim() === '' ? null : Number(text));
+  const risk = riskView({
+    side,
+    entry: model.levelRequired ? level : side === 'BUY' ? model.ask : model.bid,
+    stop: parsed(stopLossText),
+    target: parsed(takeProfitText),
+    riskDollars: parsed(riskText),
+    size,
+    rules,
+  });
+  const money = (n: number) => '$' + n.toFixed(2);
 
   const submit = () => {
     const result = onSubmit({
@@ -308,6 +325,52 @@ export function OrderTicket({ symbol, onSubmit }: OrderTicketProps) {
           with no attached exits.
         </p>
       </details>
+
+      {/* Risk-based sizing: your dollar risk and stop give the share count; RR shows before you send. */}
+      <div aria-label="Risk sizing" data-testid="risk-sizing" style={{ background: '#0f172a', border: '1px solid #334155', borderRadius: '4px', padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end' }}>
+          <div style={{ flex: 1 }}>
+            <label htmlFor="ticket-risk" style={labelStyle}>Risk per trade (USD)</label>
+            <input
+              id="ticket-risk"
+              data-testid="ticket-risk"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              value={riskText}
+              onChange={(e) => {
+                setRiskText(e.target.value);
+                const n = Number(e.target.value);
+                setRiskPerTrade(e.target.value.trim() !== '' && n > 0 ? n : null);
+              }}
+              style={fieldStyle}
+            />
+          </div>
+          <button
+            type="button"
+            data-testid="ticket-use-risk-size"
+            disabled={risk.sharesForRisk === null}
+            onClick={() => { if (risk.sharesForRisk !== null) setSize(risk.sharesForRisk); }}
+            style={{
+              flex: 1,
+              background: risk.sharesForRisk === null ? 'transparent' : '#1e293b',
+              color: risk.sharesForRisk === null ? '#64748b' : '#e2e8f0',
+              border: '1px solid #334155',
+              borderRadius: '4px',
+              padding: '5px 0',
+              fontSize: '11px',
+              cursor: risk.sharesForRisk === null ? 'default' : 'pointer',
+            }}
+          >
+            {risk.sharesForRisk === null ? 'Set risk and a stop loss' : 'Use ' + risk.sharesForRisk + ' shares'}
+          </button>
+        </div>
+        <div style={{ fontSize: '11px', color: '#cbd5e1', display: 'flex', gap: '12px' }}>
+          <span>Risk at this size: <strong data-testid="ticket-risk-at-size">{risk.riskAtSize === null ? '—' : money(risk.riskAtSize)}</strong></span>
+          <span>RR: <strong data-testid="ticket-rr">{risk.rr === null ? '—' : risk.rr.toFixed(2)}</strong></span>
+        </div>
+        {risk.problem && <div data-testid="ticket-risk-problem" style={{ fontSize: '11px', color: '#fbbf24' }}>{risk.problem}</div>}
+      </div>
 
       {/* Instrument rules carry their own provenance, and an assumed price grid must say so. The
           equity tick size and size increment are not in the pilot evidence — only BTCUSD's are — so a
