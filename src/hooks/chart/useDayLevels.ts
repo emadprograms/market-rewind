@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ISeriesApi, IPriceLine } from 'lightweight-charts';
 import { streamingClient } from '../../lib/streamingClient';
 import { usePlaybackStore, isoToMs } from '../../store/usePlaybackStore';
+import { useWorkspaceStore } from '../../store/useWorkspaceStore';
 import { getUtcTimeFromEt } from '../../lib/timezones';
 import type { MarketTick, RawBar } from '../../types';
 
 /**
  * Yesterday's high, low and close (regular hours) and today's 09:30 open, drawn on every chart
  * of the replayed day. Today's open only appears once the playhead reaches 09:30, so it never
- * shows a price from the future.
+ * shows a price from the future. Yesterday's three lines can be switched off in the main settings.
  */
 export interface DayLevels {
   yHigh: number;
@@ -111,6 +112,7 @@ export function useDayLevels({
     [pastOpen, symbolBars, symbolTicks, selectedDate],
   );
 
+  const showYesterdayLevels = useWorkspaceStore((s) => s.showYesterdayLevels);
   const linesRef = useRef<{ series: ISeriesApi<'Candlestick'>; lines: IPriceLine[] } | null>(null);
 
   useEffect(() => {
@@ -140,7 +142,7 @@ export function useDayLevels({
       });
 
     const lines: IPriceLine[] = [];
-    if (levels) {
+    if (levels && showYesterdayLevels) {
       lines.push(make(levels.yHigh, 'Y High', LINE_COLOR));
       lines.push(make(levels.yLow, 'Y Low', LINE_COLOR));
       lines.push(make(levels.yClose, 'Y Close', LINE_COLOR));
@@ -148,7 +150,7 @@ export function useDayLevels({
     if (todayOpen !== null) lines.push(make(todayOpen, 'Open', OPEN_COLOR));
     linesRef.current = { series, lines };
     return clear;
-  }, [priceSeriesRef, isHydrated, levels, todayOpen, ticker]);
+  }, [priceSeriesRef, isHydrated, levels, showYesterdayLevels, todayOpen, ticker]);
 
   return { levels, todayOpen };
 }

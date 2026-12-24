@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Play, Pause, SkipForward, SkipBack, RotateCcw, ListFilter, ArrowRight } from 'lucide-react';
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
-import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { formatDate } from '../lib/dateFormat';
 import { SESSION_TAPE_START_ET, getTzForTicker, getTzLabel, getUtcTimeFromEt, stepTradingDay } from '../lib/timezones';
 
@@ -797,8 +796,6 @@ export function PlaybackBar({
           <option value={100}>100.0x</option>
         </select>
 
-        <PauseAtLevelsToggle />
-
         {/* Time & Sales Toggle Button */}
         {onToggleTape && (
           <button
@@ -825,34 +822,6 @@ export function PlaybackBar({
       </div>
       </div>
     </div>
-  );
-}
-
-/** On/off for pausing the replay when a candle closes past one of your levels. */
-function PauseAtLevelsToggle() {
-  const on = useWorkspaceStore((s) => s.pauseAtLevels);
-  const setOn = useWorkspaceStore((s) => s.setPauseAtLevels);
-  return (
-    <button
-      type="button"
-      data-testid="pause-at-levels-toggle"
-      aria-pressed={on}
-      onClick={() => setOn(!on)}
-      title="Pause when a candle closes past one of your levels"
-      style={{
-        padding: '4px 8px',
-        backgroundColor: on ? '#ff9800' : 'rgba(0,0,0,0.2)',
-        color: on ? '#000000' : '#787b86',
-        border: '1px solid #2a2e39',
-        borderRadius: '4px',
-        fontSize: '11px',
-        fontWeight: 700,
-        cursor: 'pointer',
-        whiteSpace: 'nowrap',
-      }}
-    >
-      PAUSE AT LEVELS
-    </button>
   );
 }
 

@@ -25,9 +25,10 @@ Milestone **v5.0** reads Data Harvester's **partitioned Parquet tick lake** in c
 ## 🧭 Reviewing a day
 
 - **Saved levels:** rays and boxes are kept for each stock and date. Click one (or place it) to name it OP, CPI, CZI, MAG, Zone or your own word.
-- **Day levels:** yesterday's high, low and close on every chart; today's open appears once the replay reaches 09:30.
-- **Pause at levels:** the replay pauses when a candle closes past one of your rays (PAUSE AT LEVELS on the playback bar).
-- **VWAP and EMA 9 / 20:** switch them on in any chart's settings menu; they show on every chart. VWAP starts at 09:30 and is not drawn on 1D. The tick data has no share volume (each price update counts as 1), so it differs from an exchange VWAP.
+- **Settings (the gear at the bottom left):** what applies to the whole app: pause at levels, yesterday's high, low and close, and the chart layout.
+- **Day levels:** yesterday's high, low and close on every chart, with one switch for the three in the settings; today's open appears once the replay reaches 09:30.
+- **Pause at levels:** the replay pauses when a candle closes past one of your rays (switch in the settings).
+- **VWAP and EMA 9 / 20:** switch them on in a chart's own settings menu, for that chart only. VWAP starts at 09:30 and is not drawn on 1D. The tick data has no share volume (each price update counts as 1), so it differs from an exchange VWAP.
 - **Journal:** finished practice trades are kept per date with RR, in the trading desk's Journal tab: win rate, average win, loss and RR for the day or all days, a note per trade, and CSV export.
 - **Tape:** ALL shows every loaded symbol together; the download button saves the tape up to the playhead as CSV.
 - **◀ DAY / DAY ▶:** previous or next trading day (weekends and NYSE holidays skipped). A new day starts a fresh practice account.

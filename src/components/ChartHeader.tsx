@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Maximize2, Minimize2, Search, ChevronDown, Clock, Minus, Square, Trash2, Settings } from 'lucide-react';
-import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { EMA_LINES, VWAP_COLOR } from '../lib/IndicatorPlugin';
 import { BORDER_COLORS, DrawType, GroupColor, Timeframe } from '../types';
 
@@ -13,6 +12,10 @@ interface ChartHeaderProps {
   setShowEth: (v: boolean) => void;
   showVP: boolean;
   setShowVP: (v: boolean) => void;
+  showVwap: boolean;
+  setShowVwap: (v: boolean) => void;
+  showEma: boolean;
+  setShowEma: (v: boolean) => void;
   isDrawingMode: boolean;
   setIsDrawingMode: (v: boolean) => void;
   drawType: DrawType;
@@ -29,6 +32,7 @@ interface ChartHeaderProps {
 
 export function ChartHeader({
   ticker, setTicker, timeframe, setTimeframe, showEth, setShowEth, showVP, setShowVP,
+  showVwap, setShowVwap, showEma, setShowEma,
   isDrawingMode, setIsDrawingMode, drawType, setDrawType, tickers, groupColor,
   onGroupChange, onTickerChange, onUpdateDrawings, isMaximized, onToggleMaximize,
   onSelect
@@ -38,10 +42,6 @@ export function ChartHeader({
   const [isGroupOpen, setIsGroupOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [tickerSearch, setTickerSearch] = useState('');
-  const showVwap = useWorkspaceStore((s) => s.showVwap);
-  const setShowVwap = useWorkspaceStore((s) => s.setShowVwap);
-  const showEma = useWorkspaceStore((s) => s.showEma);
-  const setShowEma = useWorkspaceStore((s) => s.setShowEma);
 
   const tickerRef = useRef<HTMLDivElement>(null);
   const tfRef = useRef<HTMLDivElement>(null);
@@ -236,7 +236,7 @@ export function ChartHeader({
                 <div
                   data-testid="toggle-vwap"
                   className={`dropdown-item ${showVwap ? 'active' : ''}`}
-                  title="All charts. From 09:30, weighted by price updates: the data has no share volume, so it differs from an exchange VWAP. Not drawn on 1D."
+                  title="From 09:30, weighted by price updates: the data has no share volume, so it differs from an exchange VWAP. Not drawn on 1D."
                   onClick={() => {
                     setShowVwap(!showVwap);
                     setIsSettingsOpen(false);
@@ -250,7 +250,7 @@ export function ChartHeader({
                 <div
                   data-testid="toggle-ema"
                   className={`dropdown-item ${showEma ? 'active' : ''}`}
-                  title="All charts. Exponential averages of the candles shown on each chart."
+                  title="Exponential averages of the candles shown on this chart."
                   onClick={() => {
                     setShowEma(!showEma);
                     setIsSettingsOpen(false);

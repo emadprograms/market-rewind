@@ -125,4 +125,23 @@ describe('Selection Integration Tests', () => {
     
     expect(useWorkspaceStore.getState().selectedId).toBe('4');
   });
+
+  it('switches VWAP on one chart without touching the other', () => {
+    useWorkspaceStore.setState({ vwapByChart: {}, emaByChart: {}, showVwap: false, showEma: false });
+    render(
+      <>
+        <ChartUnit {...mockProps} id={0} />
+        <ChartUnit {...mockProps} id={1} />
+      </>
+    );
+    const [first, second] = screen.getAllByTitle('Settings & Tools');
+    fireEvent.click(first);
+    fireEvent.click(screen.getByTestId('toggle-vwap'));
+
+    fireEvent.click(second);
+    expect(screen.getByTestId('toggle-vwap')).not.toHaveClass('active');
+    fireEvent.click(second);
+    fireEvent.click(first);
+    expect(screen.getByTestId('toggle-vwap')).toHaveClass('active');
+  });
 });

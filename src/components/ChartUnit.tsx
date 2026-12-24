@@ -50,6 +50,11 @@ export default function ChartUnit({
 
   const [showVP, setShowVP] = React.useState(false);
   const theme = useWorkspaceStore((state) => state.theme);
+  const chartId = String(id);
+  const showVwap = useWorkspaceStore((s) => s.vwapByChart[chartId] ?? s.showVwap);
+  const setChartVwap = useWorkspaceStore((s) => s.setChartVwap);
+  const showEma = useWorkspaceStore((s) => s.emaByChart[chartId] ?? s.showEma);
+  const setChartEma = useWorkspaceStore((s) => s.setChartEma);
 
   // 1. Data management
   const data = useChartData({ 
@@ -165,7 +170,7 @@ export default function ChartUnit({
     selectedDate,
   });
 
-  useIndicators({ priceSeriesRef, isHydrated: chart.isHydrated, ticker: data.ticker, timeframe: data.timeframe, selectedDate });
+  useIndicators({ priceSeriesRef, isHydrated: chart.isHydrated, ticker: data.ticker, timeframe: data.timeframe, selectedDate, showVwap, showEma });
 
   // 4c. Pause the replay when a candle closes past one of your levels
   const pauseAtLevels = useWorkspaceStore((s) => s.pauseAtLevels);
@@ -247,6 +252,10 @@ export default function ChartUnit({
         setShowEth={data.setShowEth}
         showVP={showVP}
         setShowVP={setShowVP}
+        showVwap={showVwap}
+        setShowVwap={(on) => setChartVwap(chartId, on)}
+        showEma={showEma}
+        setShowEma={(on) => setChartEma(chartId, on)}
         isDrawingMode={keyboard.isDrawingMode}
         setIsDrawingMode={keyboard.setIsDrawingMode}
         drawType={keyboard.drawType}

@@ -14,6 +14,10 @@ describe('ChartHeader', () => {
     setShowEth: vi.fn(),
     showVP: false,
     setShowVP: vi.fn(),
+    showVwap: false,
+    setShowVwap: vi.fn(),
+    showEma: true,
+    setShowEma: vi.fn(),
     isDrawingMode: false,
     setIsDrawingMode: vi.fn(),
     drawType: 'ray' as DrawType,
@@ -64,6 +68,17 @@ describe('ChartHeader', () => {
     fireEvent.click(ethToggle);
 
     expect(defaultProps.setShowEth).toHaveBeenCalledWith(true);
+  });
+
+  it('toggles this chart\'s VWAP and EMAs in the dropdown', () => {
+    render(<ChartHeader {...defaultProps} />);
+    fireEvent.click(screen.getByTitle('Settings & Tools'));
+    fireEvent.click(screen.getByTestId('toggle-vwap'));
+    expect(defaultProps.setShowVwap).toHaveBeenCalledWith(true);
+
+    fireEvent.click(screen.getByTitle('Settings & Tools'));
+    fireEvent.click(screen.getByTestId('toggle-ema'));
+    expect(defaultProps.setShowEma).toHaveBeenCalledWith(false);
   });
 
   it('activates Horizontal Ray tool when clicked in dropdown', () => {

@@ -32,6 +32,25 @@ describe('useWorkspaceStore', () => {
     expect(useWorkspaceStore.getState().groupTickers['red']).toBe('BTCUSD');
   });
 
+  it('keeps VWAP and EMA per chart', () => {
+    useWorkspaceStore.setState({ vwapByChart: {}, emaByChart: {} });
+    useWorkspaceStore.getState().setChartVwap('0', true);
+    useWorkspaceStore.getState().setChartEma('1', true);
+    useWorkspaceStore.getState().setChartEma('0', false);
+    expect(useWorkspaceStore.getState().vwapByChart).toEqual({ '0': true });
+    expect(useWorkspaceStore.getState().emaByChart).toEqual({ '0': false, '1': true });
+  });
+
+  it('remembers the settings after a reload', () => {
+    useWorkspaceStore.setState({ vwapByChart: {}, emaByChart: {} });
+    useWorkspaceStore.getState().setShowYesterdayLevels(false);
+    useWorkspaceStore.getState().setChartVwap('0', true);
+    useWorkspaceStore.getState().setChartEma('1', true);
+    const saved = JSON.parse(localStorage.getItem('workspace-storage') || '{}').state;
+    expect(saved).toMatchObject({ showYesterdayLevels: false, vwapByChart: { '0': true }, emaByChart: { '1': true } });
+    useWorkspaceStore.setState({ showYesterdayLevels: true, vwapByChart: {}, emaByChart: {} });
+  });
+
   describe('getEffectiveTicker', () => {
     it('should return the chart ticker if not in a group', () => {
       useWorkspaceStore.getState().setTicker('chart-1', 'AAPL');

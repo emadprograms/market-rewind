@@ -13,7 +13,12 @@ interface WorkspaceState {
   pauseAtLevels: boolean;
   /** Your usual dollar risk per trade, for sizing on the order ticket (null = not set). */
   riskPerTrade: number | null;
-  /** VWAP and EMA lines on the charts. */
+  /** Yesterday's high, low and close on the charts. */
+  showYesterdayLevels: boolean;
+  /** VWAP and EMA lines, each chart on its own (chartId -> on). */
+  vwapByChart: Record<string, boolean>;
+  emaByChart: Record<string, boolean>;
+  /** The old switches for all charts at once: what a chart you haven't switched yourself starts from. */
   showVwap: boolean;
   showEma: boolean;
   /** Distance of the ticket's ATR stop, in ATRs. */
@@ -28,8 +33,9 @@ interface WorkspaceState {
   cycleTheme: () => void;
   setPauseAtLevels: (on: boolean) => void;
   setRiskPerTrade: (dollars: number | null) => void;
-  setShowVwap: (on: boolean) => void;
-  setShowEma: (on: boolean) => void;
+  setShowYesterdayLevels: (on: boolean) => void;
+  setChartVwap: (id: string, on: boolean) => void;
+  setChartEma: (id: string, on: boolean) => void;
   setAtrMultiple: (multiple: number) => void;
 }
 
@@ -56,11 +62,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       pauseAtLevels: true,
       riskPerTrade: null,
       setRiskPerTrade: (dollars) => set({ riskPerTrade: dollars }),
+      showYesterdayLevels: true,
+      vwapByChart: {},
+      emaByChart: {},
       showVwap: false,
       showEma: false,
       atrMultiple: 1.5, // the trading terminal's default
-      setShowVwap: (on) => set({ showVwap: on }),
-      setShowEma: (on) => set({ showEma: on }),
+      setShowYesterdayLevels: (on) => set({ showYesterdayLevels: on }),
+      setChartVwap: (id, on) => set((state) => ({ vwapByChart: { ...state.vwapByChart, [id]: on } })),
+      setChartEma: (id, on) => set((state) => ({ emaByChart: { ...state.emaByChart, [id]: on } })),
       setAtrMultiple: (multiple) => set({ atrMultiple: multiple }),
 
       setPauseAtLevels: (on) => set({ pauseAtLevels: on }),
@@ -140,7 +150,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: 'workspace-storage', // unique name for localStorage key
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, pauseAtLevels: state.pauseAtLevels, riskPerTrade: state.riskPerTrade, showVwap: state.showVwap, showEma: state.showEma, atrMultiple: state.atrMultiple }),
+      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, pauseAtLevels: state.pauseAtLevels, riskPerTrade: state.riskPerTrade, showYesterdayLevels: state.showYesterdayLevels, vwapByChart: state.vwapByChart, emaByChart: state.emaByChart, showVwap: state.showVwap, showEma: state.showEma, atrMultiple: state.atrMultiple }),
     }
   )
 );

@@ -4,6 +4,7 @@ import { renderHook, waitFor, act } from '@testing-library/react';
 import { useDayLevels, previousDailyBar, openingBar } from '../../src/hooks/chart/useDayLevels';
 import { streamingClient } from '../../src/lib/streamingClient';
 import { usePlaybackStore } from '../../src/store/usePlaybackStore';
+import { useWorkspaceStore } from '../../src/store/useWorkspaceStore';
 import type { RawBar } from '../../src/types';
 
 const daily: RawBar[] = [
@@ -36,6 +37,7 @@ describe('useDayLevels', () => {
     const s = usePlaybackStore.getState();
     s.reset();
     s.setBarsBySymbol({ NVDA: minutes });
+    useWorkspaceStore.setState({ showYesterdayLevels: true });
   });
 
   const titles = () => series.createPriceLine.mock.calls.map((c: any[]) => `${c[0].title} ${c[0].price}`);
@@ -72,6 +74,20 @@ describe('useDayLevels', () => {
     });
     renderHook(() => useDayLevels({ priceSeriesRef: { current: series }, isHydrated: true, ticker: 'TSLA', selectedDate: '2026-12-17' }));
     await waitFor(() => expect(titles()).toContain('Open 401.5'));
+  });
+
+  it('switching yesterday\'s levels off takes those three away and leaves today\'s open', async () => {
+    usePlaybackStore.setState({ currentTime: new Date('2026-12-17T14:31:00Z').getTime() });
+    renderHook(() => useDayLevels({ priceSeriesRef: { current: series }, isHydrated: true, ticker: 'NVDA', selectedDate: '2026-12-17' }));
+    await waitFor(() => expect(titles()).toContain('Y Close 122.92'));
+
+    series.createPriceLine.mockClear();
+    act(() => { useWorkspaceStore.getState().setShowYesterdayLevels(false); });
+    expect(titles()).toEqual(['Open 130.1']);
+
+    series.createPriceLine.mockClear();
+    act(() => { useWorkspaceStore.getState().setShowYesterdayLevels(true); });
+    expect(titles()).toEqual(['Y High 123.5', 'Y Low 120.5', 'Y Close 122.92', 'Open 130.1']);
   });
 
   it('draws nothing until the chart is ready, and removes its lines when unmounted', async () => {
