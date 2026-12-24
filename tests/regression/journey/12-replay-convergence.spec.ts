@@ -20,7 +20,8 @@ test.describe('JOURNEY 12 — Replay Convergence & Temporal Strictness', () => {
     await beginReplay(page, { ticker: 'TSLA', date: '2026-09-22' });
 
     // Locate the time jump input in PlaybackBar
-    const jumpInput = page.locator('input[placeholder="HH:MM:SS"]');
+    await page.getByTestId('replay-clock').click();
+    const jumpInput = page.getByTestId('time-jump-input');
     await expect(jumpInput).toBeVisible();
 
     // Jump to 09:35:00

@@ -142,6 +142,7 @@ describe('Playback Seeking & Stepping Non-Pause Behavior', () => {
         />
       );
 
+      fireEvent.click(getByTestId('replay-clock'));
       const jumpInput = getByTestId('time-jump-input');
       await act(async () => {
         // 13:40:00 UTC = 09:40:00 ET (EDT UTC-4)
@@ -256,6 +257,7 @@ describe('Playback Seeking & Stepping Non-Pause Behavior', () => {
         />
       );
 
+      fireEvent.click(getByTestId('replay-clock'));
       const jumpInput = getByTestId('time-jump-input');
       await act(async () => {
         fireEvent.change(jumpInput, { target: { value: '09:40:00' } });

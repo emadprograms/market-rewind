@@ -875,6 +875,44 @@ input:focus {
   font-size: 15px;
   font-weight: 600;
   color: var(--accent-green);
+  display: flex;
+  align-items: baseline;
+}
+
+/* The clock is a button, but looks like the clock. */
+button.time-display {
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 4px;
+}
+
+button.time-display:enabled {
+  cursor: text;
+}
+
+@media (hover: hover) {
+  button.time-display:enabled:hover {
+    background: rgba(255, 255, 255, 0.07);
+  }
+}
+
+.playback-clock-input {
+  display: block;
+  /* The digits stay where they were: the box is drawn around them, not beside them. */
+  width: 8ch;
+  padding: 0;
+  border: none;
+  border-radius: 1px;
+  outline: none;
+  background: #14161c;
+  box-shadow: 0 0 0 4px #14161c, 0 0 0 5px var(--accent-green);
+  color: #fff;
+  font: inherit;
+}
+
+.playback-clock-input.is-wrong {
+  box-shadow: 0 0 0 4px #14161c, 0 0 0 5px var(--accent-red);
 }
 
 .playback-clock-ms,
@@ -919,8 +957,7 @@ input:focus {
 /* One look for everything in the bar that can be pressed or typed in */
 .playback-btn,
 .playback-field,
-.playback-day,
-.playback-jump {
+.playback-day {
   height: 26px;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -970,13 +1007,6 @@ input:focus {
 .playback-field select option {
   background: #14161c;
   color: #fff;
-}
-
-.playback-jump {
-  width: 72px;
-  padding: 0 4px;
-  font-family: var(--font-mono);
-  text-align: center;
 }
 
 .playback-day {
@@ -1148,10 +1178,13 @@ input:focus {
   .playback-btn,
   .playback-field,
   .playback-day,
-  .playback-jump,
   .playback-play { height: 32px; }
 
   .playback-day button { width: 32px; }
+
+  button.time-display { min-height: 32px; align-items: center; }
+  /* Safari zooms the page into a field whose text is smaller than this. */
+  .playback-clock-input { font-size: 16px; margin-right: -0.5ch; }
 
   .playback-controls .btn-icon { padding: 8px; }
 

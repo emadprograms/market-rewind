@@ -21,7 +21,8 @@ test.describe('JOURNEY 13 — Live Review 96ca478 Regression Probes', () => {
     await beginReplay(page, { ticker: 'TSLA', date: '2026-09-22' });
 
     // Navigate to 09:34:00 via jump input
-    const jumpInput = page.locator('input[placeholder="HH:MM:SS"]');
+    await page.getByTestId('replay-clock').click();
+    const jumpInput = page.getByTestId('time-jump-input');
     await expect(jumpInput).toBeVisible();
     await jumpInput.fill('09:34:00');
     await jumpInput.press('Enter');
@@ -113,7 +114,8 @@ test.describe('JOURNEY 13 — Live Review 96ca478 Regression Probes', () => {
     }
 
     // Seek to 09:34
-    const jumpInput = page.locator('input[placeholder="HH:MM:SS"]');
+    await page.getByTestId('replay-clock').click();
+    const jumpInput = page.getByTestId('time-jump-input');
     if (await jumpInput.isVisible()) {
       await jumpInput.fill('09:34:00');
       await jumpInput.press('Enter');

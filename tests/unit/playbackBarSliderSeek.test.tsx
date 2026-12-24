@@ -147,6 +147,7 @@ describe('PlaybackBar Slider & Timeline Seeking Behavior', () => {
       />
     );
 
+    fireEvent.click(getByTestId('replay-clock'));
     const jumpInput = getByTestId('time-jump-input');
     await act(async () => {
       fireEvent.change(jumpInput, { target: { value: '10:15:00' } });

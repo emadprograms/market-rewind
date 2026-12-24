@@ -42,6 +42,18 @@ export function labelsThatFit(marks: readonly { timeMs: number; percent: number;
   return new Set(shown.map((s) => s.timeMs));
 }
 
+/**
+ * "09:35", "9:35:20", "0935" or "93520" as [HH, MM, SS], or null when it is not a time of day.
+ * Without colons too, because a tablet's number keys may not have one.
+ */
+export function parseClock(text: string): [string, string, string] | null {
+  const t = text.trim();
+  const m = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/.exec(t) ?? /^(\d{1,2})(\d{2})(\d{2})$/.exec(t) ?? /^(\d{1,2})(\d{2})$/.exec(t);
+  if (!m) return null;
+  const [hh, mm, ss] = [m[1], m[2], m[3] ?? '00'].map((n) => n.padStart(2, '0'));
+  return Number(hh) < 24 && Number(mm) < 60 && Number(ss) < 60 ? [hh, mm, ss] : null;
+}
+
 function formatClock(ms: number | null, ticker: string): string {
   if (!ms) return '--:--:--';
   return formatDate(ms, 'en-US', {
@@ -339,17 +351,15 @@ export function PlaybackBar({
     seekTickTime(val);
   };
 
+  /** Move the replay to a time typed into the clock, on the day and in the time zone it shows. */
   const handleJump = (text: string): boolean => {
-    const parts = text.trim().split(':');
-    if (parts.length < 2) return false;
-    const hh = parts[0].padStart(2, '0');
-    const mm = parts[1].padStart(2, '0');
-    const baseMs = currentTime || minTime || Date.now();
-    const dateStr = formatDate(baseMs, 'en-CA', { timeZone: getTzForTicker(sessionTicker) });
-    const targetUtcStr = getUtcTimeFromEt(dateStr, `${hh}:${mm}`);
-    const targetMs = new Date(targetUtcStr.replace(' ', 'T') + 'Z').getTime() + parseInt(parts[2] || '0', 10) * 1000;
-    if (isNaN(targetMs)) return false;
-    seekTickTime(targetMs);
+    const clock = parseClock(text);
+    if (!clock) return false;
+    const tz = getTzForTicker(sessionTicker);
+    const dateStr = formatDate(currentTime || minTime || Date.now(), 'en-CA', { timeZone: tz });
+    const [hh, mm, ss] = clock;
+    const minuteMs = tz === 'America/New_York' ? isoToMs(getUtcTimeFromEt(dateStr, `${hh}:${mm}`)) : isoToMs(`${dateStr} ${hh}:${mm}:00`);
+    seekTickTime(minuteMs + Number(ss) * 1000);
     return true;
   };
 
@@ -484,10 +494,9 @@ export function PlaybackBar({
       <div className="playback-main-row">
         <div className="playback-group">
           <div className="playback-clock" data-testid="playback-time-label">
-            <ReplayClock sessionTicker={sessionTicker} />
+            <ReplayClock sessionTicker={sessionTicker} onJump={canPlay ? handleJump : undefined} />
             {maxTime !== null && <span className="playback-clock-end" title="End of the session">/ {formatTimeOnly(maxTime)}</span>}
           </div>
-          {canPlay && minTime !== null && maxTime !== null && <JumpToTime onJump={handleJump} />}
           {onChangeDate && selectedDate && (
             <DayButtons selectedDate={selectedDate} onChangeDate={onChangeDate} />
           )}
@@ -598,15 +607,69 @@ export function PlaybackBar({
   );
 }
 
-/** The replay clock with milliseconds: the only part of the bar that renders on every frame. */
-function ReplayClock({ sessionTicker }: { sessionTicker: string }) {
+/**
+ * The replay clock. Its milliseconds make it the only part of the bar that renders on every frame.
+ * Press it to type another time: Enter, or leaving it, moves the replay there; Escape does not.
+ */
+function ReplayClock({ sessionTicker, onJump }: { sessionTicker: string; onJump?: (text: string) => boolean }) {
   const ms = usePlaybackStore((state) => state.currentTime);
+  // The time shown when editing began, or null when it is not being edited.
+  const [editing, setEditing] = useState<string | null>(null);
   if (!ms) return <span className="time-display">--:--:--</span>;
+  const suffix = `.${String(new Date(ms).getMilliseconds()).padStart(3, '0')} ${getTzLabel(getTzForTicker(sessionTicker))}`;
+
+  if (editing !== null && onJump) {
+    return (
+      <span className="time-display">
+        <ClockInput initial={editing} onJump={onJump} onClose={() => setEditing(null)} />
+        {/* Keeps its room, so nothing beside the clock moves. */}
+        <span className="playback-clock-ms" style={{ visibility: 'hidden' }}>{suffix}</span>
+      </span>
+    );
+  }
   return (
-    <span className="time-display">
+    <button
+      type="button"
+      className="time-display"
+      data-testid="replay-clock"
+      disabled={!onJump}
+      onClick={() => setEditing(formatClock(ms, sessionTicker))}
+      title="Press to change the time"
+    >
       {formatClock(ms, sessionTicker)}
-      <span className="playback-clock-ms">.{String(new Date(ms).getMilliseconds()).padStart(3, '0')} {getTzLabel(getTzForTicker(sessionTicker))}</span>
-    </span>
+      <span className="playback-clock-ms">{suffix}</span>
+    </button>
+  );
+}
+
+function ClockInput({ initial, onJump, onClose }: { initial: string; onJump: (text: string) => boolean; onClose: () => void }) {
+  const [text, setText] = useState(initial);
+  const [isWrong, setIsWrong] = useState(false);
+  const isDone = useRef(false); // closing takes the focus away, which must not count as leaving it
+  const close = () => { isDone.current = true; onClose(); };
+  // Unchanged text is not a jump: the replay may have played on since the clock was pressed.
+  const submit = () => text.trim() === initial || onJump(text);
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); if (submit()) close(); else setIsWrong(true); }}
+    >
+      <input
+        autoFocus
+        type="text"
+        inputMode="numeric"
+        enterKeyHint="go"
+        autoComplete="off"
+        className={`playback-clock-input ${isWrong ? 'is-wrong' : ''}`}
+        data-testid="time-jump-input"
+        aria-label="Replay time"
+        aria-invalid={isWrong}
+        value={text}
+        onChange={(e) => { setText(e.target.value); setIsWrong(false); }}
+        onFocus={(e) => e.target.setSelectionRange(0, e.target.value.length)}
+        onKeyDown={(e) => { if (e.key === 'Escape') close(); }}
+        onBlur={() => { if (!isDone.current) { submit(); close(); } }}
+      />
+    </form>
   );
 }
 
@@ -626,24 +689,6 @@ function Pnl({ label, title, value }: { label: string; title: string; value: num
       <span className="playback-pnl-label">{label}</span>
       <span className={value >= 0 ? 'is-up' : 'is-down'}>{value >= 0 ? '+' : ''}{PNL_FORMAT.format(value)}</span>
     </span>
-  );
-}
-
-function JumpToTime({ onJump }: { onJump: (text: string) => boolean }) {
-  const [text, setText] = useState('');
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); if (onJump(text)) setText(''); }}>
-      <input
-        type="text"
-        className="playback-jump"
-        data-testid="time-jump-input"
-        aria-label="Jump to time HH:MM:SS"
-        placeholder="HH:MM:SS"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        title="Jump to specific time (e.g. 09:30:00 or 10:15)"
-      />
-    </form>
   );
 }
 
