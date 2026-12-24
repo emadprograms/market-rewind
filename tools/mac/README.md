@@ -40,10 +40,18 @@ When you run `./tools/mac/install-startup.sh`, it configures standard macOS **La
 1. **Backend Agent**: `~/Library/LaunchAgents/com.marketrewind.backend.plist`
 2. **Frontend Agent**: `~/Library/LaunchAgents/com.marketrewind.frontend.plist`
 
+3. **Watchdog Agent**: `~/Library/LaunchAgents/com.marketrewind.watchdog.plist`
+
 These LaunchAgents:
 * Run in the background under your user account with `RunAtLoad = true`.
 * Automatically restart if they crash (`KeepAlive = true`).
 * Automatically wake up and start whenever you turn on or open your Mac.
+
+`KeepAlive` only helps when the backend exits. The watchdog (`tools/mac/backend_watchdog.py`)
+runs once a minute and restarts the backend (`launchctl kickstart -k`) when it has not answered
+`/api/status` for 3 checks in a row, then gives it 2 minutes to start. It does nothing when the
+backend agent is not loaded. Its notes go to `~/Library/Logs/MarketRewind/watchdog.log`.
+Run `./tools/mac/install-startup.sh` again after pulling to add it.
 
 ---
 

@@ -32,6 +32,11 @@ if [ "${FRONTEND_LOADED}" = true ]; then
 else
   echo -e "  Frontend Daemon:  ${YELLOW}NOT LOADED${NC} (Run ./tools/mac/install-startup.sh to enable)"
 fi
+if launchctl list 2>/dev/null | grep "com.marketrewind.watchdog" >/dev/null 2>&1; then
+  echo -e "  Backend Watchdog: ${GREEN}ACTIVE${NC} (restarts the backend if it stops answering for 3 minutes)"
+else
+  echo -e "  Backend Watchdog: ${YELLOW}NOT LOADED${NC} (Run ./tools/mac/install-startup.sh to enable)"
+fi
 echo ""
 
 # Check Backend

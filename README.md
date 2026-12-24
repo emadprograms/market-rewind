@@ -22,6 +22,19 @@ Milestone **v5.0** reads Data Harvester's **partitioned Parquet tick lake** in c
 
 ---
 
+## 🧭 Reviewing a day
+
+- **Saved levels:** rays and boxes are kept for each stock and date. Click one (or place it) to name it OP, CPI, CZI, MAG, Zone or your own word.
+- **Day levels:** yesterday's high, low and close on every chart; today's open appears once the replay reaches 09:30.
+- **Pause at levels:** the replay pauses when a candle closes past one of your rays (PAUSE AT LEVELS on the playback bar).
+- **Journal:** finished practice trades are kept per date with RR, in the trading desk's Journal tab, with CSV export.
+- **◀ DAY / DAY ▶:** previous or next trading day (weekends and NYSE holidays skipped). A new day starts a fresh practice account.
+- **Order ticket:** risk per trade plus a stop gives the share count; risk and RR show before you send.
+- **Hotkeys (selected chart):** Alt+Q buy, Alt+W buy half, Alt+A sell, Alt+S sell half, Alt+B stop to breakeven (also BE on the position badge), Alt+Shift+F close all.
+- **Backend watchdog (Mac):** restarts the backend if it stops answering for 3 minutes. Run `./tools/mac/install-startup.sh` once to add it.
+
+---
+
 ## 🏗️ Architecture
 
 ```

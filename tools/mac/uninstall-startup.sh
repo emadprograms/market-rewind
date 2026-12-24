@@ -13,9 +13,11 @@ LAUNCH_AGENTS_DIR="${HOME}/Library/LaunchAgents"
 
 BACKEND_LABEL="com.marketrewind.backend"
 FRONTEND_LABEL="com.marketrewind.frontend"
+WATCHDOG_LABEL="com.marketrewind.watchdog"
 
 BACKEND_PLIST="${LAUNCH_AGENTS_DIR}/${BACKEND_LABEL}.plist"
 FRONTEND_PLIST="${LAUNCH_AGENTS_DIR}/${FRONTEND_LABEL}.plist"
+WATCHDOG_PLIST="${LAUNCH_AGENTS_DIR}/${WATCHDOG_LABEL}.plist"
 
 echo -e "${BOLD}${YELLOW}======================================================${NC}"
 echo -e "${BOLD}${YELLOW}   Uninstalling Market Rewind Auto-Startup on macOS   ${NC}"
@@ -29,10 +31,11 @@ osascript -e "tell application \"System Events\" to delete (every login item who
 log_info "Unloading any LaunchAgents..."
 launchctl unload -w "${BACKEND_PLIST}" 2>/dev/null || true
 launchctl unload -w "${FRONTEND_PLIST}" 2>/dev/null || true
+launchctl unload -w "${WATCHDOG_PLIST}" 2>/dev/null || true
 
 # 3. Remove plist and applet files
 log_info "Cleaning up configuration files..."
-rm -f "${BACKEND_PLIST}" "${FRONTEND_PLIST}"
+rm -f "${BACKEND_PLIST}" "${FRONTEND_PLIST}" "${WATCHDOG_PLIST}"
 rm -rf "${APP_PATH}"
 
 # 4. Stop running instances

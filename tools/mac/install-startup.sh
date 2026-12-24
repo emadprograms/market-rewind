@@ -14,9 +14,11 @@ mkdir -p "${LAUNCH_AGENTS_DIR}" "${LOG_DIR}"
 
 BACKEND_LABEL="com.marketrewind.backend"
 FRONTEND_LABEL="com.marketrewind.frontend"
+WATCHDOG_LABEL="com.marketrewind.watchdog"
 
 BACKEND_PLIST="${LAUNCH_AGENTS_DIR}/${BACKEND_LABEL}.plist"
 FRONTEND_PLIST="${LAUNCH_AGENTS_DIR}/${FRONTEND_LABEL}.plist"
+WATCHDOG_PLIST="${LAUNCH_AGENTS_DIR}/${WATCHDOG_LABEL}.plist"
 
 PYTHON_BIN="$(resolve_python)"
 NODE_BIN="$(resolve_node)"
@@ -134,7 +136,40 @@ cat <<EOF > "${FRONTEND_PLIST}"
 </dict>
 </plist>
 EOF
-chmod 644 "${BACKEND_PLIST}" "${FRONTEND_PLIST}"
+# The watchdog: once a minute, restart the backend if it has stopped answering /api/status for
+# three checks in a row (KeepAlive above only catches a backend that exits). It runs the same
+# Python as the backend, directly, for the same TCC reason as the frontend job.
+cat <<EOF > "${WATCHDOG_PLIST}"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>${WATCHDOG_LABEL}</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>${PYTHON_BIN}</string>
+        <string>${REPO_ROOT}/tools/mac/backend_watchdog.py</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>${REPO_ROOT}</string>
+    <key>StartInterval</key>
+    <integer>60</integer>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>${SYSTEM_PATH}</string>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>${LOG_DIR}/watchdog.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>${LOG_DIR}/watchdog.error.log</string>
+</dict>
+</plist>
+EOF
+chmod 644 "${BACKEND_PLIST}" "${FRONTEND_PLIST}" "${WATCHDOG_PLIST}"
 
 # ------------------------------------------------------------------------------
 # 4. Load LaunchAgents into launchd (24/7 Persistent & Auto-Restarting)
@@ -142,6 +177,7 @@ chmod 644 "${BACKEND_PLIST}" "${FRONTEND_PLIST}"
 log_info "Registering and loading persistent LaunchAgents into launchd..."
 launchctl unload -w "${BACKEND_PLIST}" 2>/dev/null || true
 launchctl unload -w "${FRONTEND_PLIST}" 2>/dev/null || true
+launchctl unload -w "${WATCHDOG_PLIST}" 2>/dev/null || true
 
 # Must happen before the frontend agent loads: the agent serves dist/ with `vite preview`
 # and never builds, so an empty or stale dist/ means the tablet gets 404s or old code.
@@ -153,6 +189,7 @@ fi
 
 launchctl load -w "${BACKEND_PLIST}"
 launchctl load -w "${FRONTEND_PLIST}"
+launchctl load -w "${WATCHDOG_PLIST}"
 
 log_info "Waiting for services to become active under launchd supervision..."
 sleep 2
@@ -163,6 +200,7 @@ TAILSCALE_IP="$(get_tailscale_ip)"
 echo ""
 log_success "Market Rewind is now configured as a persistent 24/7 service via launchd!"
 log_info "Both backend and frontend will run continuously and automatically revive if terminated."
+log_info "The watchdog restarts the backend if it stops answering for 3 minutes (log: ${LOG_DIR}/watchdog.log)."
 echo -e "  ${BOLD}Local Machine:${NC}      ${CYAN}http://localhost:3000${NC}"
 if [ -n "${LOCAL_IP}" ] && [ "${LOCAL_IP}" != "localhost" ]; then
   echo -e "  ${BOLD}Home Wi-Fi (Tablet):${NC} ${CYAN}http://${LOCAL_IP}:3000${NC}"
