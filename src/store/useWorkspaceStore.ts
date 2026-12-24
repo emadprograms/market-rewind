@@ -9,6 +9,8 @@ interface WorkspaceState {
   groupTickers: Record<string, string>; // group color -> ticker
   timeframes: Record<string, import('../types').Timeframe>; // chartId -> timeframe
   theme: 'light' | 'dark' | 'oled';
+  /** Pause the replay when a candle closes past one of your levels. */
+  pauseAtLevels: boolean;
 
   // Actions
   setSelectedId: (id: string) => void;
@@ -17,6 +19,7 @@ interface WorkspaceState {
   setGroupTicker: (group: GroupColor, ticker: string) => void;
   setTimeframe: (id: string, tf: import('../types').Timeframe) => void;
   cycleTheme: () => void;
+  setPauseAtLevels: (on: boolean) => void;
 }
 
 const validateTicker = (ticker: string): string => {
@@ -39,7 +42,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       groupTickers: { red: 'AAPL', blue: 'AAPL', green: 'AAPL', yellow: 'AAPL' },
       timeframes: {},
       theme: 'oled',
+      pauseAtLevels: true,
 
+      setPauseAtLevels: (on) => set({ pauseAtLevels: on }),
       setSelectedId: (id) => set({ selectedId: id }),
       
       setTicker: (id, ticker) => {
@@ -116,7 +121,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: 'workspace-storage', // unique name for localStorage key
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme }),
+      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, pauseAtLevels: state.pauseAtLevels }),
     }
   )
 );

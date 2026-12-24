@@ -9,6 +9,7 @@ import { TradeControls } from './TradeControls';
 import { DrawingStatus } from './DrawingStatus';
 import { LevelLabelBar } from './LevelLabelBar';
 import { useDayLevels } from '../hooks/chart/useDayLevels';
+import { useLevelCloseAlert } from '../hooks/chart/useLevelCloseAlert';
 import type { DrawingSelection } from '../hooks/chart/useChartDrawings';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import type { ChartUnitProps, TickerDrawings } from '../types';
@@ -152,6 +153,16 @@ export default function ChartUnit({
     selectedDate,
   });
 
+  // 4c. Pause the replay when a candle closes past one of your levels
+  const pauseAtLevels = useWorkspaceStore((s) => s.pauseAtLevels);
+  const levelAlert = useLevelCloseAlert({
+    ticker: data.ticker,
+    timeframe: data.timeframe,
+    showEth: data.showEth,
+    rays: tickerDrawings.rays,
+    enabled: pauseAtLevels,
+  });
+
   // 5. Trade management
   const trade = useTradeManager({ 
     chartContainerRef, 
@@ -258,6 +269,22 @@ export default function ChartUnit({
             onPick={setSelectedLabel}
             onClose={() => setSelectedDrawing(null)}
           />
+        )}
+
+        {levelAlert.hit && (
+          <div
+            data-testid="level-close-banner"
+            onClick={(e) => { e.stopPropagation(); levelAlert.dismiss(); }}
+            style={{
+              position: 'absolute', top: 40, left: '50%', transform: 'translateX(-50%)',
+              background: 'rgba(255,152,0,0.95)', color: '#000', padding: '4px 12px',
+              borderRadius: 4, fontSize: 12, fontWeight: 700, zIndex: 11, cursor: 'pointer',
+            }}
+            title="Click to hide"
+          >
+            Paused: {data.timeframe} candle closed {levelAlert.hit.direction} {levelAlert.hit.label ? `${levelAlert.hit.label} ` : 'level '}
+            {levelAlert.hit.price.toFixed(2)} (close {levelAlert.hit.close.toFixed(2)})
+          </div>
         )}
 
         <DrawingStatus 
