@@ -1,10 +1,11 @@
-/** The spread on a chart's bar: real quotes only, for that chart's own symbol. */
+/** The spread under a chart's order size: real quotes only, for that chart's own symbol. */
 import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import { quotedSpread, formatSpread } from '../../src/lib/spread';
 import { synthesizeTicksFromBars } from '../../src/lib/tickSynthesizer';
 import { SpreadReadout } from '../../src/components/SpreadReadout';
+import { TradeControls } from '../../src/components/TradeControls';
 import { usePlaybackStore, isoToMs } from '../../src/store/usePlaybackStore';
 import type { MarketTick } from '../../src/types';
 
@@ -51,16 +52,25 @@ describe('SpreadReadout', () => {
   it('follows the playhead for its own symbol, and not another chart\'s', () => {
     act(() => usePlaybackStore.getState().seekTickTime(isoToMs('2026-12-18 15:00:02')));
     render(<SpreadReadout ticker="NVDA" />);
-    expect(screen.getByTestId('chart-spread')).toHaveTextContent('Spread 0.02');
+    expect(screen.getByTestId('chart-spread')).toHaveTextContent(/^0\.02$/);
     act(() => usePlaybackStore.getState().advanceSimulationTime(isoToMs('2026-12-18 15:00:06')));
-    expect(screen.getByTestId('chart-spread')).toHaveTextContent('Spread 0.06');
+    expect(screen.getByTestId('chart-spread')).toHaveTextContent(/^0\.06$/);
     act(() => usePlaybackStore.getState().seekTickTime(isoToMs('2026-12-18 15:00:02')));
-    expect(screen.getByTestId('chart-spread')).toHaveTextContent('Spread 0.02');
+    expect(screen.getByTestId('chart-spread')).toHaveTextContent(/^0\.02$/);
   });
 
   it('shows a dash for a symbol with no quote yet', () => {
     act(() => usePlaybackStore.getState().seekTickTime(isoToMs('2026-12-18 15:00:02')));
     render(<SpreadReadout ticker="AAPL" />);
-    expect(screen.getByTestId('chart-spread')).toHaveTextContent('Spread –');
+    expect(screen.getByTestId('chart-spread')).toHaveTextContent('–');
+  });
+
+  it('sits under the order size, between BUY and SELL', () => {
+    act(() => usePlaybackStore.getState().seekTickTime(isoToMs('2026-12-18 15:00:02')));
+    render(<TradeControls tradeSize={100} setTradeSize={() => {}} placeOrder={() => {}} symbol="NVDA" />);
+    const size = screen.getByDisplayValue('100').parentElement!;
+    expect(size).toContainElement(screen.getByTestId('chart-spread'));
+    expect(size.previousElementSibling).toHaveTextContent('BUY');
+    expect(size.nextElementSibling).toHaveTextContent('SELL');
   });
 });

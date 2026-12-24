@@ -1,5 +1,6 @@
 import React from 'react';
 import type { TradeType } from '../types';
+import { SpreadReadout } from './SpreadReadout';
 
 interface TradeControlsProps {
   tradeSize: number;
@@ -44,15 +45,18 @@ export function TradeControls({
         BUY
       </button>
       
-      <input 
-        type="number" 
-        value={tradeSize} 
-        onChange={(e) => setTradeSize(Number(e.target.value))}
-        style={{ 
-          width: '50px', background: '#0f172a', border: '1px solid #334155', 
-          color: '#fff', borderRadius: '4px', padding: '2px 4px', fontSize: '12px', textAlign: 'center'
-        }} 
-      />
+      <div style={{ position: 'relative', display: 'flex', flex: 'none', width: '50px' }}>
+        <input 
+          type="number" 
+          value={tradeSize} 
+          onChange={(e) => setTradeSize(Number(e.target.value))}
+          style={{ 
+            width: '50px', background: '#0f172a', border: '1px solid #334155', 
+            color: '#fff', borderRadius: '4px', padding: '2px 4px', fontSize: '12px', textAlign: 'center'
+          }} 
+        />
+        {symbol && <SpreadReadout ticker={symbol} />}
+      </div>
       
       <button 
         onClick={() => placeOrder('short')}

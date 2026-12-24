@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Maximize2, Minimize2, ChevronDown, Minus, Square, Trash2, Settings } from 'lucide-react';
 import { EMA_LINES, VWAP_COLOR } from '../lib/IndicatorPlugin';
-import { SpreadReadout } from './SpreadReadout';
 import { BORDER_COLORS, DrawType, GroupColor, Timeframe } from '../types';
 
 interface ChartHeaderProps {
@@ -318,8 +317,6 @@ export function ChartHeader({
             </div>
           )}
         </div>
-
-        <SpreadReadout ticker={ticker} />
       </div>
 
       {/* ZONE C: WINDOW & ACTION CONTROLS */}

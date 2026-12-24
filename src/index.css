@@ -371,22 +371,20 @@ body {
 }
 
 .chart-spread {
-  margin-left: 6px;
-  font-size: 11px;
-  color: var(--text-secondary);
+  /* Hangs under the order size without taking room, so BUY, the size and SELL stay where they are. */
+  position: absolute;
+  top: calc(100% + 1px);
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+  color: #787b86;
   white-space: nowrap;
 }
 
-.chart-spread strong {
-  /* Fixed room for the number, so nothing beside it moves as it changes. */
-  display: inline-block;
-  min-width: 6ch;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: #fff;
-}
-
-/* A narrow chart keeps the timeframe menu, which lists the same four, and the spread. */
+/* A narrow chart keeps the timeframe menu, which lists the same four. */
 @container (max-width: 380px) {
   .tf-pills { display: none; }
 }
