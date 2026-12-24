@@ -7,6 +7,7 @@ import { useSession } from './hooks/useSession';
 import { useWorkspace } from './hooks/useWorkspace';
 import { usePortfolio } from './hooks/usePortfolio';
 import { useDrawings } from './hooks/useDrawings';
+import { useTradeJournalSync } from './hooks/useTradeJournalSync';
 import { useMarketSimulator } from './hooks/useMarketSimulator';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
 
@@ -116,6 +117,9 @@ export default function App() {
     drawings,
     handleUpdateDrawings
   } = useDrawings(selectedDate);
+
+  // Finished practice trades are saved per session date.
+  useTradeJournalSync(selectedDate);
 
   const { handleResetToOpen } = useMarketSimulator(
     isSessionStarted,

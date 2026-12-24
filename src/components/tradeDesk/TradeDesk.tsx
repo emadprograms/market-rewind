@@ -6,6 +6,7 @@ import { OrderTicket } from './OrderTicket';
 import { ActivityPanel } from './ActivityPanel';
 import { OrderTimelinePanel } from './OrderTimelinePanel';
 import { ExecutionSettings } from './ExecutionSettings';
+import { JournalPanel } from './JournalPanel';
 import type { LatencyProfile, Side } from '../../lib/orderSimulator/types';
 
 /**
@@ -16,12 +17,13 @@ import type { LatencyProfile, Side } from '../../lib/orderSimulator/types';
  * reader user, so ticks produce nothing at all.
  */
 
-type Tab = 'ticket' | 'activity' | 'timeline' | 'settings';
+type Tab = 'ticket' | 'activity' | 'timeline' | 'journal' | 'settings';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'ticket', label: 'Ticket' },
   { id: 'activity', label: 'Activity' },
   { id: 'timeline', label: 'Timeline' },
+  { id: 'journal', label: 'Journal' },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -141,6 +143,7 @@ export function TradeDesk({ symbol, onClose }: TradeDeskProps) {
         {tab === 'ticket' && <OrderTicket symbol={symbol} onSubmit={submit} />}
         {tab === 'activity' && <ActivityPanel symbol={symbol} />}
         {tab === 'timeline' && <OrderTimelinePanel orderId={selectedOrderId} />}
+        {tab === 'journal' && <JournalPanel />}
         {tab === 'settings' && <ExecutionSettings profile={profile} onChangeProfile={setProfile} />}
       </div>
     </aside>
