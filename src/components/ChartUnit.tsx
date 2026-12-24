@@ -8,6 +8,7 @@ import { ChartCanvas } from './ChartCanvas';
 import { TradeControls } from './TradeControls';
 import { DrawingStatus } from './DrawingStatus';
 import { LevelLabelBar } from './LevelLabelBar';
+import { useDayLevels } from '../hooks/chart/useDayLevels';
 import type { DrawingSelection } from '../hooks/chart/useChartDrawings';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import type { ChartUnitProps, TickerDrawings } from '../types';
@@ -141,6 +142,14 @@ export default function ChartUnit({
     chartRef,
     priceSeriesRef,
     onFocus: handleSelect,
+  });
+
+  // 4b. Yesterday's high, low, close and today's open
+  useDayLevels({
+    priceSeriesRef,
+    isHydrated: chart.isHydrated,
+    ticker: data.ticker,
+    selectedDate,
   });
 
   // 5. Trade management
