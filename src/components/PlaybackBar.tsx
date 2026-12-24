@@ -523,11 +523,11 @@ export function PlaybackBar({
             <SkipForward size={18} />
           </button>
 
-          <label className="playback-field">
-            <span>STEP</span>
+          <div className="playback-field">
             <select
               data-testid="playback-step-select"
               aria-label="Playback step size"
+              title="Step size"
               value={stepMinutes}
               onChange={(e) => setStepMinutes(parseFloat(e.target.value))}
             >
@@ -540,12 +540,12 @@ export function PlaybackBar({
               <option value={30}>30m</option>
               <option value={0}>1 tick</option>
             </select>
-          </label>
-          <label className="playback-field">
-            <span>SPEED</span>
+          </div>
+          <div className="playback-field">
             <select
               data-testid="playback-speed-select"
               aria-label="Playback speed"
+              title="Replay speed"
               value={playbackSpeed}
               onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))}
             >
@@ -558,7 +558,7 @@ export function PlaybackBar({
               <option value={50}>50x</option>
               <option value={100}>100x</option>
             </select>
-          </label>
+          </div>
         </div>
 
         <div className="playback-group is-right">

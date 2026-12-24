@@ -242,7 +242,7 @@ describe('Milestone v3.0 Tick Replay, Date Reset & Temporal Isolation Regression
       expect(screen.getByText('PLAY')).toBeInTheDocument();
       expect(screen.getByTestId('step-forward-btn')).toBeInTheDocument();
       expect(screen.getByTestId('step-backward-btn')).toBeInTheDocument();
-      expect(screen.getByText('SPEED')).toBeInTheDocument();
+      expect(screen.getByTestId('playback-speed-select')).toBeInTheDocument();
       expect(screen.getByTestId('playback-step-select')).toBeInTheDocument();
       expect(screen.queryByText('$218.00')).not.toBeInTheDocument();
     });

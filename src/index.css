@@ -880,8 +880,7 @@ input:focus {
 .playback-clock-ms,
 .playback-clock-end,
 .playback-tick-counter,
-.playback-pnl-label,
-.playback-field > span {
+.playback-pnl-label {
   font-size: 11px;
   font-weight: 400;
   color: var(--text-secondary);
@@ -953,15 +952,12 @@ input:focus {
 
 .playback-field {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  padding-left: 8px;
 }
 
 .playback-field select {
   width: auto;
   height: 100%;
-  padding: 0 6px 0 2px;
+  padding: 0 6px;
   background: transparent;
   border: none;
   color: #fff;
