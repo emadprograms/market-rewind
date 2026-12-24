@@ -16,11 +16,13 @@ import { barReader } from './seriesBars';
 export interface HorizontalRay {
     price: number;
     time: Time;
+    label?: string;
 }
 
 interface RayPoint {
     x: Coordinate | null;
     y: Coordinate;
+    label?: string;
 }
 
 interface RayRenderData {
@@ -54,6 +56,18 @@ class HorizontalRayRenderer implements ISeriesPrimitivePaneRenderer {
                 ctx.moveTo(ray.x, ray.y);
                 ctx.lineTo(rightEdge, ray.y);
                 ctx.stroke();
+
+                if (ray.label) {
+                    // The level's name, just above the line where the ray starts.
+                    ctx.save();
+                    ctx.setLineDash([]);
+                    ctx.globalAlpha = 1;
+                    ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+                    ctx.fillStyle = '#ff9800';
+                    ctx.textBaseline = 'bottom';
+                    ctx.fillText(ray.label, Math.max(4, ray.x + 4), ray.y - 3);
+                    ctx.restore();
+                }
             }
 
             ctx.restore();
@@ -134,7 +148,7 @@ export class HorizontalRayPlugin implements ISeriesPrimitive<Time> {
                 x = this._getClosestX(ray.time, timeScale);
             }
 
-            return { x, y } as RayPoint;
+            return { x, y, label: ray.label } as RayPoint;
         }).filter((r): r is RayPoint => r !== null);
 
         return {

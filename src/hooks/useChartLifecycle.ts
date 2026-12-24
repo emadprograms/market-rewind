@@ -6,7 +6,7 @@ import { getTzForTicker, isRthTick, isRthBar, isRthIntradayBar } from '../lib/ti
 import { usePlaybackStore, isoToMs } from '../store/usePlaybackStore';
 import { useChartInit } from './chart/useChartInit';
 import { useChartPlugins } from './chart/useChartPlugins';
-import { useChartDrawings } from './chart/useChartDrawings';
+import { useChartDrawings, type DrawingSelection } from './chart/useChartDrawings';
 import { useChartViewport } from './chart/useChartViewport';
 import { getBucketTime, resolveDailyIndex, type DailyIndex } from '../lib/dailyIndex';
 import { formatDate } from '../lib/dateFormat';
@@ -201,6 +201,8 @@ interface UseChartLifecycleParams {
   setGhostPoint: React.Dispatch<React.SetStateAction<RectPoint | null>>;
   drawings: TickerDrawings;
   onUpdateDrawings: (ticker: string, type: 'rays' | 'rects', items: RayDrawing[] | RectDrawing[]) => void;
+  /** A click picked a ray or box (or nothing), so its label can be set. */
+  onSelectDrawing?: (selection: DrawingSelection | null) => void;
   activeTrade?: ActiveTrade | null;
   tradeBadgeRef?: React.RefObject<HTMLDivElement | null>;
   chartRef: React.MutableRefObject<IChartApi | null>;
@@ -229,6 +231,7 @@ export function useChartLifecycle({
   setGhostPoint,
   drawings,
   onUpdateDrawings,
+  onSelectDrawing,
   activeTrade = null,
   tradeBadgeRef,
   chartRef,
@@ -308,6 +311,7 @@ export function useChartLifecycle({
     drawings,
     ticker,
     onUpdateDrawings,
+    onSelectDrawing,
   });
 
   const [isHydrated, setIsHydrated] = useState(false);

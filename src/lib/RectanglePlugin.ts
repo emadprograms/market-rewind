@@ -16,6 +16,7 @@ import { barReader } from './seriesBars';
 export interface Rectangle {
     p1: { price: number; time: Time };
     p2: { price: number; time: Time };
+    label?: string;
 }
 
 interface RectCoords {
@@ -23,6 +24,7 @@ interface RectCoords {
     y1: Coordinate;
     x2: Coordinate | null;
     y2: Coordinate;
+    label?: string;
 }
 
 interface RectRenderData {
@@ -66,6 +68,16 @@ class RectangleRenderer implements ISeriesPrimitivePaneRenderer {
                 ctx.rect(left, top, width, height);
                 ctx.fill();
                 ctx.stroke();
+
+                if (rect.label) {
+                    // The area's name inside its top-left corner.
+                    ctx.save();
+                    ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+                    ctx.fillStyle = '#ff9800';
+                    ctx.textBaseline = 'top';
+                    ctx.fillText(rect.label, Math.max(4, left + 4), top + 3);
+                    ctx.restore();
+                }
             }
 
             ctx.restore();
@@ -146,7 +158,7 @@ export class RectanglePlugin implements ISeriesPrimitive<Time> {
             if (x1 === null) x1 = this._getClosestX(rect.p1.time, timeScale);
             if (x2 === null) x2 = this._getClosestX(rect.p2.time, timeScale);
 
-            return { x1, y1, x2, y2 } as RectCoords;
+            return { x1, y1, x2, y2, label: rect.label } as RectCoords;
         }).filter((r): r is RectCoords => r !== null);
 
         return { rects: renderRects };

@@ -115,7 +115,7 @@ export default function App() {
   const {
     drawings,
     handleUpdateDrawings
-  } = useDrawings();
+  } = useDrawings(selectedDate);
 
   const { handleResetToOpen } = useMarketSimulator(
     isSessionStarted,

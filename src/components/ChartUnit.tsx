@@ -7,6 +7,8 @@ import { ChartHeader } from './ChartHeader';
 import { ChartCanvas } from './ChartCanvas';
 import { TradeControls } from './TradeControls';
 import { DrawingStatus } from './DrawingStatus';
+import { LevelLabelBar } from './LevelLabelBar';
+import type { DrawingSelection } from '../hooks/chart/useChartDrawings';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import type { ChartUnitProps, TickerDrawings } from '../types';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
@@ -91,6 +93,24 @@ export default function ChartUnit({
     onToggleMaximize,
   });
 
+  // 2b. The ray or box being named (after you place one, or click one)
+  const [selectedDrawing, setSelectedDrawing] = React.useState<DrawingSelection | null>(null);
+  const tickerDrawings = allDrawings[data.ticker] || NO_DRAWINGS;
+  const selectedItem = selectedDrawing
+    ? (selectedDrawing.type === 'rays' ? tickerDrawings.rays : tickerDrawings.rects)[selectedDrawing.index]
+    : undefined;
+  React.useEffect(() => { setSelectedDrawing(null); }, [data.ticker]);
+  const setSelectedLabel = React.useCallback((label: string | undefined) => {
+    if (!selectedDrawing) return;
+    const list = selectedDrawing.type === 'rays' ? tickerDrawings.rays : tickerDrawings.rects;
+    const items = list.map((item: any, i: number) => {
+      if (i !== selectedDrawing.index) return item;
+      const { label: _old, ...rest } = item;
+      return label ? { ...rest, label } : rest;
+    });
+    onUpdateDrawings(data.ticker, selectedDrawing.type, items);
+  }, [selectedDrawing, tickerDrawings, onUpdateDrawings, data.ticker]);
+
   // 3. Trade badge ref (needed for chart lifecycle)
   const tradeBadgeRef = useRef<HTMLDivElement>(null);
 
@@ -113,8 +133,9 @@ export default function ChartUnit({
     setRectAnchor: keyboard.setRectAnchor,
     ghostPoint: keyboard.ghostPoint,
     setGhostPoint: keyboard.setGhostPoint,
-    drawings: allDrawings[data.ticker] || NO_DRAWINGS,
+    drawings: tickerDrawings,
     onUpdateDrawings,
+    onSelectDrawing: setSelectedDrawing,
     activeTrade: null, // handled inside trade manager and trade plugin directly
     tradeBadgeRef,
     chartRef,
@@ -221,6 +242,15 @@ export default function ChartUnit({
           theme={theme}
         />
         
+        {selectedDrawing && selectedItem && (
+          <LevelLabelBar
+            kind={selectedDrawing.type}
+            label={(selectedItem as any).label}
+            onPick={setSelectedLabel}
+            onClose={() => setSelectedDrawing(null)}
+          />
+        )}
+
         <DrawingStatus 
           isDrawingMode={keyboard.isDrawingMode}
           drawType={keyboard.drawType}

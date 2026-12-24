@@ -99,6 +99,8 @@ export interface ActiveTrade {
 export interface RayDrawing {
   price: number;
   time: Time;
+  /** Your name for the level, e.g. OP, CPI, CZI, MAG or Zone. */
+  label?: string;
 }
 
 export interface RectPoint {
@@ -109,6 +111,8 @@ export interface RectPoint {
 export interface RectDrawing {
   p1: RectPoint;
   p2: RectPoint;
+  /** Your name for the area, e.g. Zone. */
+  label?: string;
 }
 
 export interface TickerDrawings {
